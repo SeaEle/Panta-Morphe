@@ -2,6 +2,8 @@
 
 Android 用の推論コードから独立した実験。合成打鍵で、前後の打鍵・配列・辞書から置換と抜けを推定する。大きいモデルの重み、PyTorch、訓練データは配布アプリや本家への提案に含めない。端末の入力や個人辞書は使わない。
 
+[学習結果、採用判断と実機での処理時間](TEACHER_RESULTS.md) を別にまとめた。
+
 ## 評価設計
 
 - [辞書から作った読み](README.md) を誤り生成前に訓練139,704、開発7,803、テスト7,719に分割。ハッシュが違うデータは拒否する。近接打鍵・数字・抜け・転置・複合的な誤りを生成し、紛らわしい実在語は正例としても学習する。
@@ -95,4 +97,21 @@ for name in current control kd; do
 done
 python3 qwerty-tools/paired_students.py local-build/eval "$base/gaps-current" \
   "$base/gaps-control" "$base/gaps-kd" "$base/gaps-paired" --omissions
+```
+
+## 教師に従う位置を限定して比較する
+
+幅768までの共通の蒸留の後、384、160、96 の各蒸留で `--gap-rate 0.10 --agree-only` を使う。各キーで置換と挿入を別々に判定する。教師が、開発用評価と同じ補正を加えても正解ラベルを選ばない場合、その出力に対しては正解だけで学習する。教師が正解を選んだ側には従来の蒸留の損失を使う。どちらも無視対象のラベル、先頭、パディングは学習しない。終端の直前の挿入は判定に含む。正解だけで学習する対照は `--mix 0 --gap-rate 0.10` の実行と共通である。
+
+## 生徒と対照の照合
+
+`verify_distillation.py` で、各段階の親チェックポイントの SHA-256、初期重みと設定、開発時点の選択、書き出した PQR2 の形式とハッシュを記録に照らして検査する。4個のディレクトリは幅768、384、160、96の順で渡す。別のデータで再学習した重みを混ぜない。同じ入力を保証するには訓練ソースと読みの分割も同一にする。`--teacher-file` を省略した場合は記録上のハッシュだけを使う。教師のファイルを指定してもハッシュ計算にのみ使い、PyTorch で読み込まない。
+
+```bash
+(cd qwerty-tools && python3 -m unittest test_verify_distillation test_teacher)
+python3 qwerty-tools/verify_distillation.py "$base/teacher" \
+  --teacher-file local-build/teacher/best.pt \
+  --students "$base/kd768" "$base/kd384" "$base/kd160" "$base/kd96" \
+  --controls "$base/control768" "$base/control384" "$base/control160" "$base/control96" \
+  > "$base/verified.json"
 ```

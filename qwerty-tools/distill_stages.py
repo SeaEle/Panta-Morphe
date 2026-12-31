@@ -14,11 +14,12 @@ import shutil
 import time
 
 import torch
+from torch.nn import functional as F
 
 import gap_examples
 import hard_edits
 import train_gpu as cnn
-from train_edits import SEED, dataset, evaluate, loss, split
+from train_edits import EMPTY, SEED, dataset, evaluate, loss, split
 from train_teacher import (Teacher, WORDS_SHA, atomic_save, check, load_cnn,
                            report, validate)
 
@@ -42,9 +43,35 @@ def teacher_from(path, digest):
     return guide.eval().requires_grad_(False)
 
 
-def objective(logits, answer, x, e, g, mix, temp):
+def agreement(answer, x, e, g):
+    """Apply the same copy and empty priors as the development decoder."""
+    scores = answer.detach().float().clone()
+    scores[:, :, 27 + EMPTY] -= math.log(.40)
+    scores.scatter_add_(2, x.clamp(max=25).unsqueeze(2),
+                        ((x < 26) * -math.log(.55)).unsqueeze(2))
+    return scores.view(*x.shape, 2, 27).argmax(-1) == torch.stack((e, g), -1)
+
+
+def selective_loss(logits, answer, x, e, g, mix, temp):
+    # Every labeled symbol receives supervision. Only soften a head for
+    # which the calibrated teacher already predicts the reference symbol.
+    z = logits.float().reshape(*x.shape, 2, 27)
+    t = answer.detach().float().reshape_as(z)
+    target = torch.stack((e, g), -1)
+    direct = F.cross_entropy(z.flatten(0, 2), target.flatten(), reduction='none')
+    weights = torch.stack((torch.where(x == e, .55, 1.), torch.where(g == EMPTY, .40, 1.)), -1)
+    direct = direct.view_as(target) * weights
+    soft = F.kl_div(F.log_softmax(z / temp, -1), F.softmax(t / temp, -1),
+                    reduction='none').sum(-1) * temp ** 2
+    alpha = agreement(answer, x, e, g) * mix
+    return ((1 - alpha) * direct + alpha * soft).sum() / (g != -100).sum()
+
+
+def objective(logits, answer, x, e, g, mix, temp, agree_only=False):
     # FP32 soft labels, independent masks for the replacement and gap heads.
     # Keep ground truth on every example, including hard negatives.
+    if agree_only and mix:
+        return selective_loss(logits, answer, x, e, g, mix, temp)
     direct = loss(logits, x, e, g)
     if mix == 0:
         return direct
@@ -91,12 +118,13 @@ def config(args):
     if (not 0 <= args.mix < 1 or not 0 <= args.swaps <= 1 or not 0 < args.lr <= .01
             or not 0 <= args.gap_rate <= .3
             or not .5 <= args.temperature <= 5 or min(args.batch, args.steps, args.interval) < 1
+            or getattr(args, "agree_only", False) and not args.mix
             or bool(args.mix) != bool(args.teacher)
             or bool(args.teacher) != bool(args.teacher_sha)):
         raise ValueError('invalid schedule or inconsistent teacher arguments')
     return {k: v for k, v in vars(args).items() if k not in
             ('output', 'work', 'resume', 'words', 'base', 'teacher')
-            and (k != 'gap_rate' or v)}
+            and (k not in ('gap_rate', 'agree_only') or v)}
 
 
 def train(args):
@@ -144,7 +172,7 @@ def train(args):
                                                  enabled=isinstance(guide, Teacher)):
                 answer = guide(x)
         mix = args.mix * min(1., .5 + 2. * (1. - step / args.steps))
-        obj = objective(net(x), answer, x, e, g, mix, args.temperature)
+        obj = objective(net(x), answer, x, e, g, mix, args.temperature, args.agree_only)
         obj.backward()
         torch.nn.utils.clip_grad_norm_(net.parameters(), 2., error_if_nonfinite=True)
         opt.step()
@@ -201,6 +229,8 @@ if __name__ == '__main__':
     parser.add_argument('--gap-rate', type=float, default=0.,
                         help='fraction of targeted omission examples (0 to .30)')
     parser.add_argument('--mix', type=float, default=.32)
+    parser.add_argument('--agree-only', action='store_true',
+                        help='soften only heads where the teacher predicts the reference label')
     parser.add_argument('--temperature', type=float, default=1.7)
     parser.add_argument('--resume', action='store_true')
     train(parser.parse_args())

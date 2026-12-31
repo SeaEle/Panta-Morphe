@@ -75,6 +75,45 @@ class TeacherTest(unittest.TestCase):
                 self.assertFalse(any(p.requires_grad for p in copy.parameters()))
         self.assertEqual(len(cnn.encode(copy)), 250484)
 
+    def test_selective_loss_all_correct_and_all_wrong(self):
+        labels = torch.stack((self.e, self.g), -1)
+        logits = torch.randn(*self.keys.shape, 54, requires_grad=True)
+        for agree in (True, False):
+            choices = labels.clamp_min(0) if agree else (labels.clamp_min(0) + 1) % 27
+            teacher = torch.zeros(*self.keys.shape, 2, 27)
+            teacher.scatter_(-1, choices.unsqueeze(-1), 8.)
+            teacher = teacher.flatten(2).requires_grad_()
+            predicted = kd.agreement(teacher, self.keys, self.e, self.g)
+            self.assertTrue(torch.equal(predicted, (labels != -100) & agree))
+            args = logits, teacher, self.keys, self.e, self.g
+            selective = kd.objective(*args, .32, 1.7, True)
+            old = kd.objective(*args, .32 if agree else 0, 1.7)
+            torch.testing.assert_close(selective, old)
+            torch.testing.assert_close(torch.autograd.grad(selective, logits)[0],
+                                       torch.autograd.grad(old, logits)[0])
+            self.assertIsNone(teacher.grad)
+
+    def test_wrong_head_keeps_ground_truth_while_other_head_can_be_softened(self):
+        logits = torch.zeros(*self.keys.shape, 54, requires_grad=True)
+        answer = torch.zeros_like(logits)
+        # The copy and empty priors win small disagreements. A teacher
+        # asking to drop an observed key or miss the EOS insertion is vetoed.
+        answer[:, :, 10] = .3
+        answer[:, :, 27 + 10] = .5
+        answer[0, 1, 26] = 5.
+        consent = kd.agreement(answer, self.keys, self.e, self.g)
+        self.assertEqual([False, True], consent[0, 1].tolist())
+        self.assertEqual([True, True], consent[0, 2].tolist())
+        self.assertEqual([False, False], consent[0, 3].tolist())
+        gated = kd.objective(logits, answer, self.keys, self.e, self.g, .32, 1.7, True)
+        supervised = loss(logits, self.keys, self.e, self.g)
+        g1 = torch.autograd.grad(gated, logits)[0]
+        g2 = torch.autograd.grad(supervised, logits)[0]
+        torch.testing.assert_close(g1[0, 1, :27], g2[0, 1, :27])
+        self.assertFalse(torch.equal(g1[0, 1, 27:], g2[0, 1, 27:]))
+        torch.testing.assert_close(g1[0, 3], g2[0, 3])
+        self.assertEqual(0., g1[0, 4].abs().sum().item())
+
     def test_clean_guard(self):
         first = dict(untouched=966)
         self.assertTrue(kd.eligible(dict(untouched=961), first))
