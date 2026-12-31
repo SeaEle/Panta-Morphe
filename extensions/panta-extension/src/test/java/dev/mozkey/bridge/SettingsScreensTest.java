@@ -130,35 +130,180 @@ public class SettingsScreensTest {
         return false;
     }
 
-    @Test public void qwertyModeCanBeChangedIndependently() {
-        SettingsActivity a = Robolectric.buildActivity(SettingsActivity.class).setup().get();
+    private static SettingsActivity home() {
+        return Robolectric.buildActivity(SettingsActivity.class).setup().get();
+    }
+
+    private static View button(View root, String label) {
+        View v = exactLabel(root, label);
+        assertNotNull("no " + label, v);
+        while (!v.hasOnClickListeners()) v = (View) v.getParent();
+        return v;
+    }
+
+    private static void pick(View root, String label) {
+        View v = button(root, label);
+        assertTrue(label, v.isEnabled() && v.getVisibility() == View.VISIBLE);
+        assertTrue(v.performClick());
+        ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    private static SettingsActivity open(SettingsActivity from, String label) {
+        pick(from.getWindow().getDecorView(), label);
+        Intent launch = org.robolectric.Shadows.shadowOf(from).getNextStartedActivity();
+        assertNotNull(launch);
+        assertEquals(SettingsActivity.class.getName(), launch.getComponent().getClassName());
+        return Robolectric.buildActivity(SettingsActivity.class, launch).setup().get();
+    }
+
+    private static SettingsActivity correction() {
+        return open(home(), "打ち間違い補正");
+    }
+
+    @Test
+    @Config(sdk = 34, qualifiers = "w360dp-h760dp-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void rendersInputPages() throws Exception {
+        render(360, 760, "input-settings.png");
+    }
+
+    @Test
+    @Config(sdk = 34, qualifiers = "w320dp-h640dp-night-mdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    public void rendersNarrowNightPages() throws Exception {
+        render(320, 640, "input-settings-night.png");
+    }
+
+    private void render(int w, int h, String name) throws Exception {
+        SettingsActivity start = home();
+        SettingsActivity c = open(start, "打ち間違い補正");
+        SettingsActivity[] pages = {start, c, open(start, "なぞり入力と削除"),
+                open(c, "QWERTYの詳細"), open(c, "12キーの詳細")};
+        android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(
+                w * pages.length, h, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas canvas = new android.graphics.Canvas(out);
+        for (int i = 0; i < pages.length; i++) {
+            View v = pages[i].getWindow().getDecorView();
+            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
+            v.layout(0, 0, w, h);
+            String[][] labels = {
+                {"打ち間違い補正", "なぞり入力と削除", "日本語と英語、方言、学習と調整", "キーをなぞる、左に引いて削除"},
+                {"QWERTYの詳細", "12キーの詳細", "待ち時間、指のずれ、補正の強さ", "フリック、補正、個別の学習"},
+                {"指の動きで候補を追加", "学習した語も候補に", "なぞり入力（試験版）"},
+                {"隣の文字も候補に出す", "数字の押し間違い"},
+                {"フリックのずれを補う", "候補の順番を調整"}
+            };
+            for (String label : labels[i]) {
+                TextView text = exactLabel(v, label);
+                assertNotNull(label, text);
+                assertEquals(label, 1, text.getLineCount());
+            }
+            canvas.save();
+            canvas.translate(w * i, 0);
+            canvas.clipRect(0, 0, w, h);
+            v.draw(canvas);
+            canvas.restore();
+        }
+        File dest = new File("build", name);
+        dest.getParentFile().mkdirs();
+        try (java.io.FileOutputStream stream = new java.io.FileOutputStream(dest)) {
+            assertTrue(out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, stream));
+        }
+    }
+
+    @Test public void simpleModeAndAnUnknownPageUseTheMainMenu() {
+        SettingsActivity a = home();
+        Intent request = new Intent(a, SettingsActivity.class)
+                .putExtra("dev.mozkey.bridge.inputPage", "other");
+        View root = Robolectric.buildActivity(SettingsActivity.class, request).setup().get().getWindow().getDecorView();
+        assertTrue(shows(root, "入力方式"));
+        Settings.prefs(a).edit().putString(Settings.INPUT_MODE, Settings.MODE_SIMPLE).apply();
+        request.putExtra("dev.mozkey.bridge.inputPage", "CORRECTION");
+        View simple = Robolectric.buildActivity(SettingsActivity.class, request).setup().get().getWindow().getDecorView();
+        assertTrue(shows(simple, "入力方式"));
+        assertFalse(shows(simple, "打ち間違い補正"));
+        assertFalse(shows(simple, "日本語（ローマ字）"));
+    }
+
+    @Test public void swipeChildrenAndLearningFollowTheirOwnParents() {
+        SettingsActivity a = open(home(), "なぞり入力と削除");
         View root = a.getWindow().getDecorView();
-        assertTrue(shows(root, "QWERTYの打ち間違い補正"));
-        tap(root, "日本語（ローマ字）");
-        tap(dialog(), "確定時に自動補正");
-        assertEquals("auto", Settings.string(a, Settings.QWERTY_JA, "suggest"));
-        tap(root, "英語");
-        tap(dialog(), "オフ");
+        pick(root, "日本語のスライド入力");
+        pick(dialog(), "オフ");
+        pick(root, "なぞり入力（試験版）");
+        View v = button(root, "なぞり入力（試験版）");
+        assertTrue(v.createAccessibilityNodeInfo().isChecked());
+        assertTrue(v.createAccessibilityNodeInfo().isCheckable());
+        ViewGroup rows = (ViewGroup) v.getParent();
+        View personal = rows.getChildAt(rows.indexOfChild(v) + 1);
+        assertTrue(shows(personal, "学習した語も候補に"));
+        pick(personal, "学習した語も候補に");
+        assertFalse(Settings.on(Settings.prefs(a), Settings.FLICK_TRACE_PERSONAL));
+        assertTrue(Settings.on(Settings.prefs(a), Settings.QWERTY_PERSONAL_GLIDE));
+        Settings.prefs(a).edit().putString(Settings.FLICK_LEARN, "off").apply();
+        assertFalse(personal.isEnabled());
+        assertTrue(shows(personal, "12キーの学習がオフです"));
+        pick(root, "なぞり入力（試験版）");
+        assertEquals(View.GONE, personal.getVisibility());
+        assertFalse(v.createAccessibilityNodeInfo().isChecked());
+    }
+
+    @Test public void onlyTwoEntriesAndNoSideEffectsOnOpen() {
+        SettingsActivity a = home();
+        View root = a.getWindow().getDecorView();
+        assertFalse(shows(root, "日本語（ローマ字）"));
+        assertFalse(shows(root, "なぞり入力（試験版）"));
+        assertFalse(shows(root, "日本語のスライド入力"));
+        assertTrue(shows(root, "Mozc で候補を選び直す"));
+        Settings.prefs(a).edit().putString(Settings.QWERTY_JA, "auto")
+                .putString(Settings.FLICK_JA, "off").putString(Settings.FLICK_DIALECT, "off")
+                .putBoolean(Settings.QWERTY_LITE, true).putString(Settings.QWERTY_DEEP, "on")
+                .putBoolean(Settings.SWIPE_DELETE, false).putString(Settings.SWIPE_STEP, "wide")
+                .putString(Settings.FLICK_STEP, "short").apply();
+        java.util.Map<String, ?> saved = Settings.prefs(a).getAll();
+        SettingsActivity c = open(a, "打ち間違い補正");
+        View correction = c.getWindow().getDecorView();
+        assertTrue(shows(correction, "QWERTYだけ"));
+        assertTrue(shows(correction, "確定時に自動補正"));
+        assertFalse(shows(correction, "ライブ変換までの待ち時間"));
+        View roman = open(c, "QWERTYの詳細").getWindow().getDecorView();
+        assertNotNull(exactLabel(roman, "軽量"));
+        open(c, "12キーの詳細");
+        View gestures = open(a, "なぞり入力と削除").getWindow().getDecorView();
+        assertTrue(shows(gestures, "短め"));
+        assertTrue(shows(gestures, "補正の処理量が「軽量」"));
+        assertFalse(button(gestures, "指の動きで候補を追加").isEnabled());
+        assertEquals(saved, Settings.prefs(a).getAll());
+    }
+
+    @Test public void qwertyModeCanBeChangedIndependently() {
+        SettingsActivity a = correction();
+        View root = a.getWindow().getDecorView();
+        pick(root, "日本語（ローマ字）");
+        assertTrue(shows(dialog(), "数字を文字に直すには候補を選びます"));
+        pick(dialog(), "確定時に自動補正");
+        pick(root, "英語");
+        pick(dialog(), "オフ");
         assertEquals("off", Settings.string(a, Settings.QWERTY_EN, "suggest"));
         assertEquals("auto", Settings.string(a, Settings.QWERTY_JA, "suggest"));
     }
 
     @Test public void livePauseIsSeparateFromExistingSettings() {
-        SettingsActivity a=Robolectric.buildActivity(SettingsActivity.class).setup().get();
-        View root=a.getWindow().getDecorView();
-        assertTrue(shows(root,"最後の打鍵からライブ変換まで"));
-        tap(root,"最後の打鍵からライブ変換まで");
-        // The adaptive row also mentions 0.65 seconds. Select the fixed option itself.
-        View option=exactLabel(dialog(),"0.65秒");
-        assertNotNull(option);
-        while(!option.hasOnClickListeners())option=(View)option.getParent();
-        assertTrue(option.performClick());
-        ShadowLooper.idleMainLooper(1,java.util.concurrent.TimeUnit.SECONDS);
-        assertEquals(650,LiveTyping.millis(a));
-        assertFalse(Settings.prefs(a).contains("live_conversion_delay_msec"));
-        tap(root,"最後の打鍵からライブ変換まで");
-        tap(dialog(),"従来の動作");
-        assertEquals(0,LiveTyping.millis(a));
+        SettingsActivity a = open(correction(), "QWERTYの詳細");
+        View root = a.getWindow().getDecorView();
+        pick(root, "ライブ変換までの待ち時間");
+        pick(dialog(), "0.65秒");
+        assertEquals(650, LiveTyping.millis(a));
+        pick(root, "ライブ変換までの待ち時間");
+        pick(dialog(), "追加の待ち時間なし");
+        assertEquals(0, LiveTyping.millis(a));
+        assertFalse(button(root, "入力途中の読みを保つ").isEnabled());
+        assertTrue(shows(root, "待ち時間を設定すると使えます"));
+        pick(root, "ライブ変換までの待ち時間");
+        pick(dialog(), "0.25秒");
+        assertTrue(button(root, "入力途中の読みを保つ").isEnabled());
+        assertTrue(Settings.on(Settings.prefs(a), Settings.QWERTY_KEEP_READING));
         assertFalse(Settings.prefs(a).contains("live_conversion_delay_msec"));
     }
 
@@ -172,80 +317,110 @@ public class SettingsScreensTest {
     }
 
     @Test public void changeJapaneseStrengthAndGlideFromSettings() {
-        SettingsActivity a = Robolectric.buildActivity(SettingsActivity.class).setup().get();
+        SettingsActivity a = open(correction(), "QWERTYの詳細");
         View root = a.getWindow().getDecorView();
-        assertTrue(shows(root,"日本語の補正を強化"));
-        tap(root,"前後の文字からミスを推定");
-        assertFalse(Settings.bool(a,Settings.QWERTY_NET,true));
-        tap(root,"日本語の補正を強化");
-        assertFalse(Settings.bool(a,Settings.QWERTY_STRONG,true));
-        tap(root,"日本語のスライド入力");
-        tap(dialog(),"オン");
-        assertEquals("on", Settings.string(a, Settings.GLIDE_MODE, "follow"));
+        pick(root, "補正の処理量");
+        pick(dialog(), "詳しく調べる");
+        assertTrue(QwertyInput.deepEnabled(a, false, false));
+        pick(root, "補正の処理量");
+        pick(dialog(), "軽量");
+        assertEquals("on", Settings.string(a, Settings.QWERTY_DEEP, "auto"));
+        assertTrue(Settings.on(Settings.prefs(a), Settings.QWERTY_LITE));
+        pick(root, "補正の処理量");
+        pick(dialog(), "標準");
+        assertFalse(Settings.on(Settings.prefs(a), Settings.QWERTY_LITE));
+        assertFalse(QwertyInput.deepEnabled(a, false, true));
+        pick(root, "前後の文字からミスを推定");
+        assertFalse(Settings.bool(a, Settings.QWERTY_NET, true));
+        pick(root, "日本語の補正を強化");
+        assertFalse(Settings.bool(a, Settings.QWERTY_STRONG, true));
+        assertFalse(button(root, "前後の文字からミスを推定").isEnabled());
+        View gestures = open(home(), "なぞり入力と削除").getWindow().getDecorView();
+        pick(gestures, "日本語のスライド入力");
+        pick(dialog(), "オフ");
+        assertEquals(View.GONE, button(gestures, "指の動きで候補を追加").getVisibility());
+        assertFalse(Glide.glideEnabled(a, true));
+        pick(gestures, "日本語のスライド入力");
+        pick(dialog(), "オン");
+        assertTrue(Glide.glideEnabled(a, false));
+        assertEquals(View.VISIBLE, button(gestures, "指の動きで候補を追加").getVisibility());
     }
 
     @Test public void phraseDeleteCanBeAdjustedFromTheLiveSettingsScreen() {
-        SettingsActivity a=Robolectric.buildActivity(SettingsActivity.class).setup().get();
-        View root=a.getWindow().getDecorView();
-        assertTrue(shows(root,"QWERTYのジェスチャー"));
-        assertTrue(Settings.on(Settings.prefs(a),Settings.SWIPE_DELETE));
-        tap(root,"1回の削除に必要な距離");
-        tap(dialog(),"長め");
-        assertEquals("wide",Settings.string(a,Settings.SWIPE_STEP,"normal"));
-        tap(root,"削除キーを左にスワイプ");
-        assertFalse(Settings.on(Settings.prefs(a),Settings.SWIPE_DELETE));
-        tap(root,"削除キーを左にスワイプ");
-        assertTrue(Settings.on(Settings.prefs(a),Settings.SWIPE_DELETE));
-        assertEquals("wide",Settings.string(a,Settings.SWIPE_STEP,"normal"));
-        assertEquals("follow",Settings.string(a,Settings.GLIDE_MODE,"follow"));
+        SettingsActivity a = open(home(), "なぞり入力と削除");
+        View root = a.getWindow().getDecorView();
+        assertTrue(Settings.on(Settings.prefs(a), Settings.SWIPE_DELETE));
+        pick(root, "QWERTYで引く距離");
+        assertTrue(shows(dialog(), "すぐに消えます"));
+        pick(dialog(), "長め");
+        pick(root, "QWERTYで引く距離");
+        pick(dialog(), "オフ");
+        assertFalse(Settings.on(Settings.prefs(a), Settings.SWIPE_DELETE));
+        assertEquals("wide", Settings.string(a, Settings.SWIPE_STEP, "normal"));
+        pick(root, "QWERTYで引く距離");
+        pick(dialog(), "短め");
+        assertTrue(Settings.on(Settings.prefs(a), Settings.SWIPE_DELETE));
+        assertEquals("short", Settings.string(a, Settings.SWIPE_STEP, "normal"));
+        assertEquals("follow", Settings.string(a, Settings.GLIDE_MODE, "follow"));
     }
 
     @Test public void twelveKeySettingsIndependentOfQwerty() {
-        SettingsActivity a=Robolectric.buildActivity(SettingsActivity.class).setup().get();
-        View root=a.getWindow().getDecorView();
-        assertTrue(shows(root,"12キーの打ち間違い補正"));
-        assertTrue(shows(root,"12キーのジェスチャー"));
-        tap(root,"12キーの日本語（かな）");tap(dialog(),"確定時に自動補正");
-        assertEquals("auto",Settings.string(a,Settings.FLICK_JA,"suggest"));
-        assertEquals("suggest",Settings.string(a,Settings.QWERTY_JA,"suggest"));
-        tap(root,"12キーの英語（ABC）");tap(dialog(),"オフ");
-        assertEquals("off",Settings.string(a,Settings.FLICK_EN,"suggest"));
-        tap(root,"12キーの方言候補");tap(dialog(),"オフ");
-        assertEquals("off",Settings.string(a,Settings.FLICK_DIALECT,"all"));
-        tap(root,"12キーの個人学習");tap(dialog(),"学習済みの語だけ使う");
-        assertEquals("read",Settings.string(a,Settings.FLICK_LEARN,"follow"));
-        tap(root,"12キーの削除に必要な距離");tap(dialog(),"長め");
-        assertEquals("wide",Settings.string(a,Settings.FLICK_STEP,"normal"));
-        assertFalse(Settings.on(Settings.prefs(a),Settings.FLICK_TRACE));
-        tap(root,"12キーをなぞって単語を入力（試験版）");
-        assertTrue(Settings.on(Settings.prefs(a),Settings.FLICK_TRACE));
-        tap(root,"12キーのなぞり入力に学習した語を使う");
-        assertFalse(Settings.on(Settings.prefs(a),Settings.FLICK_TRACE_PERSONAL));
-        tap(root,"12キーで削除キーを左にスワイプ");
-        assertFalse(Settings.on(Settings.prefs(a),Settings.FLICK_DELETE));
-        assertTrue(Settings.on(Settings.prefs(a),Settings.SWIPE_DELETE));
+        SettingsActivity a = correction();
+        View root = a.getWindow().getDecorView();
+        pick(root, "日本語（かな）");
+        pick(dialog(), "確定時に自動補正");
+        assertEquals("auto", Settings.string(a, Settings.FLICK_JA, "suggest"));
+        assertEquals("suggest", Settings.string(a, Settings.QWERTY_JA, "suggest"));
+        pick(root, "英語（ABC）");
+        pick(dialog(), "オフ");
+        assertEquals("off", Settings.string(a, Settings.FLICK_EN, "suggest"));
+        pick(root, "方言の候補");
+        pick(dialog(), "QWERTYだけ");
+        assertEquals("off", Settings.string(a, Settings.FLICK_DIALECT, "all"));
+        assertEquals(RegionalJapanese.ALL, Settings.string(a, Settings.QWERTY_DIALECT, "off"));
+        pick(root, "方言の候補");
+        pick(dialog(), "12キーだけ");
+        assertEquals("off", Settings.string(a, Settings.QWERTY_DIALECT, "all"));
+        assertEquals(RegionalJapanese.ALL, Settings.string(a, Settings.FLICK_DIALECT, "off"));
+        View flick = open(a, "12キーの詳細").getWindow().getDecorView();
+        pick(flick, "12キーの学習");
+        pick(dialog(), "学習済みの語だけ使う");
+        assertEquals("read", Settings.string(a, Settings.FLICK_LEARN, "follow"));
+        View gestures = open(home(), "なぞり入力と削除").getWindow().getDecorView();
+        pick(gestures, "12キーで引く距離");
+        pick(dialog(), "長め");
+        assertEquals("wide", Settings.string(a, Settings.FLICK_STEP, "normal"));
+        assertFalse(Settings.on(Settings.prefs(a), Settings.FLICK_TRACE));
+        pick(gestures, "なぞり入力（試験版）");
+        assertTrue(Settings.on(Settings.prefs(a), Settings.FLICK_TRACE));
+        pick(gestures, "12キーで引く距離");
+        pick(dialog(), "オフ");
+        assertFalse(Settings.on(Settings.prefs(a), Settings.FLICK_DELETE));
+        assertTrue(Settings.on(Settings.prefs(a), Settings.SWIPE_DELETE));
     }
 
     @Test public void correctionLearningControlsAndDeleteConfirmation() {
-        SettingsActivity a = Robolectric.buildActivity(SettingsActivity.class).setup().get();
+        SettingsActivity a = correction();
         View root = a.getWindow().getDecorView();
-        tap(root,"数字キーの押し間違い");
-        assertFalse(Settings.bool(a,Settings.QWERTY_NUMBERS,true));
-        tap(root,"指のずれの調整を使う");
-        assertFalse(Settings.bool(a,Settings.QWERTY_FIT,true));
-        assertTrue(Settings.bool(a,Settings.QWERTY_TOUCH,true));
-        tap(root,"打ち間違い補正の学習");
-        tap(dialog(),"学習済みの語だけ使う");
-        assertEquals("read",Settings.string(a,Settings.QWERTY_LEARN,"learn"));
-        tap(root,"打ち間違い補正の学習");
-        tap(dialog(),"オフ");
-        assertEquals("off",Settings.string(a,Settings.QWERTY_LEARN,"learn"));
-        tap(root,"補正の学習データを管理");
-        tap(dialog(),"すべて削除");
-        assertTrue(shows(dialog(),"補正で学習した単語、選択、指のずれの調整をすべて削除しますか？"));
-        tap(dialog(),"キャンセル");
-        assertEquals("off",Settings.string(a,Settings.QWERTY_LEARN,"learn"));
+        View roman = open(a, "QWERTYの詳細").getWindow().getDecorView();
+        pick(roman, "数字の押し間違い");
+        assertFalse(Settings.bool(a, Settings.QWERTY_NUMBERS, true));
+        pick(roman, "指のずれの調整を使う");
+        assertFalse(Settings.bool(a, Settings.QWERTY_FIT, true));
+        assertTrue(Settings.bool(a, Settings.QWERTY_TOUCH, true));
+        pick(root, "補正の学習");
+        pick(dialog(), "学習済みの語だけ使う");
+        assertEquals("read", Settings.string(a, Settings.QWERTY_LEARN, "learn"));
+        pick(root, "補正の学習");
+        pick(dialog(), "オフ");
+        assertFalse(button(roman, "指のずれの調整を使う").isEnabled());
+        pick(root, "学習データを管理");
+        pick(dialog(), "すべて削除");
+        assertTrue(shows(dialog(), "補正で学習した単語、選択、指のずれの調整をすべて削除しますか？"));
+        tap(dialog(), "キャンセル");
+        assertEquals("off", Settings.string(a, Settings.QWERTY_LEARN, "learn"));
     }
+
 
     @Test public void thousandsOfLearnedWords() {
         for (int i = 0; i < 1500; i++) {

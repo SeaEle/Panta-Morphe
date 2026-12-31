@@ -105,10 +105,10 @@ final class TapCoach extends ScrollView {
 
     private String reason(){
         if(InputMode.simple())return "日本語入力をライブ変換に切り替えてから、もう一度開いてください。";
-        if(!TapProfiles.allowed(owner))return "測定には「打ち間違い補正の学習」を「端末内で学習する」にし、「学習」と「入力履歴から予測」をオンにしてください。";
+        if(!TapProfiles.allowed(owner))return "測定には「補正の学習」を「端末内で学習する」にし、「学習」と「入力履歴から予測」をオンにしてください。";
         if(QwertyCorrection.OFF.equals(Settings.string(owner,Settings.QWERTY_JA,QwertyCorrection.SUGGEST)) ||
                 !Settings.bool(owner,Settings.QWERTY_STRONG,true) || !Settings.bool(owner,Settings.QWERTY_TOUCH,true))
-            return "日本語の補正をオンにして、「日本語の補正を強化」と「キーの境界付近のタップを考慮」を有効にしてください。";
+            return "日本語の補正をオンにして、「日本語の補正を強化」と「隣の文字も候補に出す」を有効にしてください。";
         return null;
     }
 

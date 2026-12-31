@@ -112,6 +112,7 @@ final class QwertyLearning {
     static long generation() { return epoch.get(); }
     static void queueFit(Runnable job){worker.execute(job);}
     static boolean canFit(Context ctx){return !erasing && access(ctx)==LEARN;}
+    static boolean usesHistory(Context ctx, boolean flick) { return access(ctx, flick) != OFF; }
     static boolean canUseFit(Context ctx){return !erasing && access(ctx)!=OFF;}
 
     // Do not keep a reference to the user's index in a pending UI callback.
@@ -268,7 +269,7 @@ final class QwertyLearning {
         if (access(ctx)==OFF) return "学習はオフです。保存済みのデータはここから削除できます";
         if (failed) return "学習データを保存または読み込みできません。通常の補正は使えます";
         Session session=current;
-        if (session==null) return starting ? "学習データを読み込んでいます…" : "入力を始めると学習します";
+        if (session==null) return starting ? "学習データを読み込んでいます…" : access(ctx)==READ ? "新しい語は学習しません" : "入力を始めると学習します";
         if (session.db.atCapacity()) return "保存上限または空き容量のため、学習済みの語だけを使っています";
         long used=session.db.bytes()+TapProfiles.payloadBytes();
         String size=used<1_000_000 ? (used+999)/1000+" KB" : used/1_000_000+" MB";

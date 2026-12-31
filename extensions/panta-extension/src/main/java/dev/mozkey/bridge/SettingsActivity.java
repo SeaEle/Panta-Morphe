@@ -33,6 +33,7 @@ import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import dev.mozkey.bridge.InputOptions.Page;
 import dev.mozkey.bridge.meltype.LanguageMemory;
 import java.io.File;
 import java.util.ArrayList;
@@ -52,6 +53,8 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         + "（直近およそ5,000打）。打った言葉、順番、時刻、指の位置は残しません。パスワード欄とシークレットモードでは数えません。"
         + "このスマホの中だけに置き、外へ送ることも、バックアップに入れることもありません";
 
+    private static final String INPUT_PAGE = "dev.mozkey.bridge.inputPage";
+    private Page page;
     private Palette c;
     private LinearLayout list;
     private SharedPreferences prefs;
@@ -71,6 +74,7 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         super.onCreate(state);
         c = new Palette(this);
         prefs = Settings.prefs(this);
+        page = Settings.simple(this) ? Page.MAIN : Page.from(getIntent().getStringExtra(INPUT_PAGE));
         Settings.migrateEnter(prefs);
         QwertyLearning.init(this);
         Window w = getWindow();
@@ -79,7 +83,7 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         Edge.toEdge(w, c.dark);
         prefs.registerOnSharedPreferenceChangeListener(onChange);
         DataJobs.watch(this);
-        if (state == null && !Settings.simple(this)) TutorialActivity.offer(this);
+        if (page == Page.MAIN && state == null && !Settings.simple(this)) TutorialActivity.offer(this);
     }
 
     private TextView howSummary;
@@ -87,6 +91,7 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
     @Override
     protected void onResume() {
         super.onResume();
+        if (page != Page.MAIN) for (Runnable refresh : refreshers) refresh.run();
         if (howSummary != null) howSummary.setText(TutorialActivity.summary(this));
     }
 
@@ -163,18 +168,20 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         back.setOnClickListener(v -> finish());
         bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView small = new TextView(this);
-        small.setText("日本語入力");
+        small.setText(page.title);
         small.setTextColor(c.onSurface);
         small.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         small.setPadding(dp(12), 0, 0, 0);
         small.setAlpha(0f);
+        small.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         bar.addView(small, new LinearLayout.LayoutParams(0, -2, 1f));
         root.addView(bar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
         TextView large = new TextView(this);
-        large.setText("日本語入力");
+        large.setText(page.title);
+        if (android.os.Build.VERSION.SDK_INT >= 28) large.setAccessibilityHeading(true);
         large.setTextColor(c.onSurface);
-        large.setTextSize(TypedValue.COMPLEX_UNIT_SP, 36);
+        large.setTextSize(TypedValue.COMPLEX_UNIT_SP, page == Page.MAIN ? 36 : 30);
         large.setPadding(dp(24), dp(28), dp(24), dp(20));
         list.addView(large);
 
@@ -191,6 +198,11 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
             bar.setBackgroundColor(blend(c.background, c.surfaceHigh, Math.min(1f, y / (float) dp(56))));
         });
 
+        if (page != Page.MAIN) {
+            addInputPage();
+            return root;
+        }
+
         // What follows is made for the mode chosen; choosing the other ends this screen (setMode).
         boolean simple = Settings.simple(this);
         if (!simple) {
@@ -202,6 +214,7 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         }
 
         addModeSection();
+        if (!simple) addInputLinks();
         addDataSection(simple);
 
         addSectionHeader("キー");
@@ -220,6 +233,7 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
 
         if (simple) return root;  // all of them are for live conversion
         for (Settings.Section s : Settings.SECTIONS) {
+            if (s.input) continue;
             if (s.debugOnly && !Settings.debugBuild(this)) continue;
             addSectionHeader(s.title);
             // By its first setting, not its title (the title changes: "実験的").
@@ -227,10 +241,9 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
                 && Settings.MELTYPE_AUTO_DETECT.equals(s.items.get(0).key);
             boolean isWord = !s.items.isEmpty()
                 && Settings.WORD_REGISTER.equals(s.items.get(0).key);
-            boolean correction = !s.items.isEmpty() && Settings.QWERTY_LEARN.equals(s.items.get(0).key);
             // The button that offered words by itself is off (WordOffer.AUTO), and its settings.
             for (int i = 0; i < (isWord ? 0 : s.items.size()); i++) {
-                boolean isLast = !isMeltype && !isWord && !correction
+                boolean isLast = !isMeltype && !isWord
                     && !Settings.TAP_FIX.equals(s.items.get(0).key) && i == s.items.size() - 1;
                 View row = row(s.items.get(i), i == 0, isLast);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -256,29 +269,6 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
                 lp.setMargins(dp(16), dp(2), dp(16), 0);
                 list.addView(forget, lp);
-            }
-            if (correction) {
-                View fitRow=dataRow(TapCoach.TITLE,false,false,
-                        v->TutorialActivity.open(this,TutorialActivity.TAPS));
-                ((TextView)fitRow.getTag()).setText("使い方を開く・短い言葉を10個打って測定");
-                LinearLayout.LayoutParams fitParams=new LinearLayout.LayoutParams(-1,-2);
-                fitParams.setMargins(dp(16),dp(2),dp(16),0);
-                list.addView(fitRow,fitParams);
-                View learnRow=dataRow("補正の学習データを管理",false,true,v -> showCorrectionData());
-                TextView summary=(TextView)learnRow.getTag();
-                Runnable update=new Runnable() {
-                    @Override public void run() {
-                        summary.removeCallbacks(this);
-                        if (isFinishing() || isDestroyed()) return;
-                        summary.setText(QwertyLearning.summary(SettingsActivity.this));
-                        if (QwertyLearning.busy()) summary.postDelayed(this,300);
-                    }
-                };
-                refreshers.add(update);
-                update.run();
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
-                lp.setMargins(dp(16),dp(2),dp(16),0);
-                list.addView(learnRow,lp);
             }
             if (isWord) {
                 View wordRow = dataRow("登録した単語", true, true, v -> showWordsDialog());
@@ -369,18 +359,111 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         d.show();
     }
 
+    // Keep the usual Android back stack and the parent's scroll position.
+    private void addInputLinks() {
+        addSectionHeader("入力と補正");
+        link(Page.CORRECTION, "日本語と英語、方言、学習と調整", true, false);
+        link(Page.GESTURES, "キーをなぞる、左に引いて削除", false, true);
+    }
+
+    private void addInputPage() {
+        switch (page) {
+            case CORRECTION:
+                addSectionHeader("QWERTY");
+                options(true, false, Settings.QWERTY_JA, Settings.QWERTY_EN);
+                link(Page.ROMAN, "待ち時間、指のずれ、補正の強さ", false, true);
+
+                addSectionHeader("12キー");
+                options(true, false, Settings.FLICK_JA, Settings.FLICK_EN);
+                link(Page.FLICK, "フリック、補正、個別の学習", false, true);
+
+                addSectionHeader("両方の配列");
+                options(true, false, Settings.QWERTY_DIALECT, Settings.QWERTY_LEARN);
+                addLearningData();
+                break;
+            case ROMAN:
+                addSectionHeader("日本語のライブ変換");
+                options(true, true, Settings.QWERTY_PAUSE, Settings.QWERTY_KEEP_READING);
+                addSectionHeader("タップ");
+                options(true, false, Settings.QWERTY_NUMBERS, Settings.QWERTY_TOUCH, Settings.QWERTY_FIT);
+                addInputRow(navigation(TapCoach.TITLE, "10語を打って指のずれを測ります", false, true,
+                        v -> TutorialActivity.open(this, TutorialActivity.TAPS)), false);
+                addSectionHeader("日本語の補正");
+                options(true, true, Settings.QWERTY_STRONG, Settings.QWERTY_NET, Settings.QWERTY_DEEP);
+                break;
+            case FLICK:
+                addSectionHeader("フリックとタップ");
+                options(true, true, Settings.FLICK_TOUCH, Settings.FLICK_NUMBERS);
+                addSectionHeader("候補の探し方");
+                options(true, true, Settings.FLICK_STRONG, Settings.FLICK_NET, Settings.FLICK_SIZE);
+                addSectionHeader("学習");
+                options(true, true, Settings.FLICK_LEARN);
+                break;
+            case GESTURES:
+                addSectionHeader("削除キーを左に引く");
+                options(true, true, Settings.SWIPE_STEP, Settings.FLICK_STEP);
+                addSectionHeader("QWERTY");
+                options(true, true, Settings.GLIDE_MODE, Settings.QWERTY_GLIDE_REVIEW, Settings.QWERTY_PERSONAL_GLIDE);
+                addSectionHeader("12キー");
+                options(true, true, Settings.FLICK_TRACE, Settings.FLICK_TRACE_PERSONAL);
+                break;
+            default:
+                throw new IllegalStateException(page.name());
+        }
+    }
+
+    private void addInputRow(View view, boolean first) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(dp(16), first ? 0 : dp(2), dp(16), 0);
+        list.addView(view, lp);
+    }
+
+    private void options(boolean first, boolean last, String... keys) {
+        for (int i = 0; i < keys.length; i++) {
+            boolean top = first && i == 0;
+            addInputRow(row(InputOptions.item(keys[i]), top, last && i == keys.length - 1), top);
+        }
+    }
+
+    private View navigation(String title, String summary, boolean first, boolean last, View.OnClickListener click) {
+        LinearLayout row = (LinearLayout) dataRow(title, first, last, click);
+        ((TextView) row.getTag()).setText(summary);
+        ImageView arrow = new ImageView(this);
+        arrow.setImageDrawable(new LucideIcon(LucideIcon.CHEVRON_RIGHT, c.onSurfaceVariant));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        lp.setMarginStart(dp(12));
+        row.addView(arrow, lp);
+        return row;
+    }
+
+    private void link(Page target, String summary, boolean first, boolean last) {
+        addInputRow(navigation(target.title, summary, first, last, v -> startActivity(
+                new Intent(this, SettingsActivity.class).putExtra(INPUT_PAGE, target.name()))), first);
+    }
+
+    private void addLearningData() {
+        View learnRow = navigation("学習データを管理", "", false, true, v -> showCorrectionData());
+        TextView summary = (TextView) learnRow.getTag();
+        Runnable update = new Runnable() {
+            @Override public void run() {
+                summary.removeCallbacks(this);
+                if (isFinishing() || isDestroyed()) return;
+                summary.setText(QwertyLearning.summary(SettingsActivity.this));
+                if (QwertyLearning.busy()) summary.postDelayed(this, 300);
+            }
+        };
+        refreshers.add(update);
+        update.run();
+        addInputRow(learnRow, false);
+    }
+
     private void showCorrectionData() {
         Sheet d=new Sheet("補正の学習データ");
         d.note(QwertyLearning.summary(this));
-        d.note("QWERTYと12キーは確定した単語を共有します。打ち間違いの癖は配列別に扱います。ここで削除すると両方の補正学習と、縦・横の指のずれの調整が消えます。");
-        d.note("12キー用の辞書と候補選別モデルは約 "+Math.round((FlickKanaData.BYTES+FlickLatinData.BYTES+FlickRank.BYTES)/1000f)+" KB です。");
-        d.note("地域表現の一部は国立国語研究所『方言談話資料』全10巻の文字資料から抽出し、ひらがなに正規化しました。地域による優先順位はありません。\nhttps://mmsrv.ninjal.ac.jp/hogendanwa_siryo/index.html\nCC BY 4.0 https://creativecommons.org/licenses/by/4.0/");
-        d.note("ローマ字補正モデルは標準 "+Math.round(RomanWeights.BYTES/1000f)+" KB、軽量 "+
-                Math.round(RomanLiteWeights.BYTES/1000f)+" KB、大型 "+
-                Math.round(RomanLargeWeights.BYTES/1000f)+" KB です。索引を含めた内蔵データは "+
-                Math.round(RomanNet.BUILT_IN_BYTES/1000f)+" KB で、上限は 1 GB です。");
-        d.note("確定した単語の使用回数と、手動で選んだ補正を端末内で暗号化して保存します。元の表記を選ぶと、その入力の自動補正を控えます。");
-        d.note("個人学習の上限は一時領域を含めて 1 GB です。上限に近づくと新しい学習を止め、学習済みの語だけを使います。「学習」や「入力履歴から予測」をオフにすると、この機能も停止します。");
+        d.note("確定した語は両方の配列で使い、打ち間違いの癖は配列ごとに覚えます。元の表記を選ぶと、その入力の自動補正を控えます。");
+        d.note("学習データは端末内で暗号化して保存します。一時領域を含めて1 GBに近づくと、新たな学習を止めます。「学習」や「入力履歴から予測」がオフの間は使いません。");
+        d.actionOption("内蔵モデルと辞書の出典", this::showModelInfo);
+        d.note("「すべて削除」で両方の配列の学習データと、縦・横の指のずれの調整が消えます。");
         d.button("すべて削除",() -> {
             d.dismissAnimated();
             askDelete("補正で学習した単語、選択、指のずれの調整をすべて削除しますか？", () ->
@@ -389,6 +472,18 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
                 }));
         });
         d.button("閉じる",d::dismissAnimated);
+        d.show();
+    }
+
+    private void showModelInfo() {
+        Sheet d = new Sheet("内蔵モデルと辞書の出典");
+        d.note("12キー用の辞書と候補選別モデルは約 "+Math.round((FlickKanaData.BYTES+FlickLatinData.BYTES+FlickRank.BYTES)/1000f)+" KB です。");
+        d.note("地域表現の一部は国立国語研究所『方言談話資料』全10巻の文字資料から抽出し、ひらがなに正規化しました。地域による優先順位はありません。\nhttps://mmsrv.ninjal.ac.jp/hogendanwa_siryo/index.html\nCC BY 4.0 https://creativecommons.org/licenses/by/4.0/");
+        d.note("ローマ字補正モデルは標準 "+Math.round(RomanWeights.BYTES/1000f)+" KB、軽量 "+
+                Math.round(RomanLiteWeights.BYTES/1000f)+" KB、大型 "+
+                Math.round(RomanLargeWeights.BYTES/1000f)+" KB です。索引を含めた内蔵データは "+
+                Math.round(RomanNet.BUILT_IN_BYTES/1000f)+" KB で、上限は 1 GB です。");
+        d.button("閉じる", d::dismissAnimated);
         d.show();
     }
 
@@ -634,6 +729,17 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
                 row.addView(sw, lp);
                 setText(summary, item.summary);
                 sw.set(Boolean.parseBoolean(Settings.get(prefs, item)), false);
+                if (page != Page.MAIN) {
+                    row.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                        @Override public void onInitializeAccessibilityNodeInfo(View host,
+                                android.view.accessibility.AccessibilityNodeInfo info) {
+                            super.onInitializeAccessibilityNodeInfo(host, info);
+                            info.setClassName("android.widget.Switch");
+                            info.setCheckable(true);
+                            info.setChecked(Settings.on(prefs, item.key));
+                        }
+                    });
+                }
                 row.setOnClickListener(v -> {
                     boolean on = !Boolean.parseBoolean(Settings.get(prefs, item));
                     sw.set(on, true);
@@ -650,7 +756,11 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
                 break;
             }
             case CHOICE: {
-                refresh = () -> setText(summary, labelOf(item, Settings.get(prefs, item)));
+                refresh = () -> {
+                    String value = choiceValue(item);
+                    String label = labelOf(item, value);
+                    setText(summary, page == Page.MAIN ? label : InputOptions.describe(this, item, value, label));
+                };
                 row.setOnClickListener(v -> choiceDialog(item));
                 break;
             }
@@ -664,6 +774,17 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
             }
         }
         Runnable enable = () -> {
+            if (page != Page.MAIN) {
+                boolean hide = InputOptions.hidden(this, item.key);
+                row.setVisibility(hide ? View.GONE : View.VISIBLE);
+                String reason = InputOptions.unavailable(this, item.key);
+                row.setEnabled(!hide && reason == null);
+                if (reason != null) setText(summary, reason);
+                else if (item.kind == Settings.Kind.BOOL) setText(summary, item.summary);
+                title.setTextColor(reason == null ? c.onSurface : c.onSurfaceVariant);
+                if (item.kind == Settings.Kind.BOOL) row.getChildAt(1).setAlpha(reason == null ? 1f : 0.4f);
+                return;
+            }
             boolean on = item.dependsOn == null || Settings.on(prefs, item.dependsOn);
             row.setEnabled(on);
             row.animate().alpha(on ? 1f : 0.38f).setDuration(200).start();
@@ -712,8 +833,12 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
 
     // ---- dialogs ----
 
+    private String choiceValue(Settings.Item item) {
+        return page == Page.MAIN ? Settings.get(prefs, item) : InputOptions.value(prefs, item);
+    }
+
     private void choiceDialog(Settings.Item item) {
-        int checked = indexOf(item.values, Settings.get(prefs, item));
+        int checked = indexOf(item.values, choiceValue(item));
         Sheet d = new Sheet(item.title);
         if (item.summary != null && !item.summary.isEmpty()) d.note(item.summary);
         List<M3Mark> marks = new ArrayList<>();
@@ -726,7 +851,8 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
                 for (int j = 0; j < marks.size(); j++) marks.get(j).set(j == which, true);
                 if (item == Settings.MODE) setMode(item.values[which]);
                 else {
-                    prefs.edit().putString(item.key, item.values[which]).apply();
+                    if (page == Page.MAIN) prefs.edit().putString(item.key, item.values[which]).apply();
+                    else InputOptions.select(prefs, item, item.values[which]);
                     if (Settings.QWERTY_LEARN.equals(item.key) || item.key.equals("history_learning_level"))
                         QwertyLearning.init(this);
                 }

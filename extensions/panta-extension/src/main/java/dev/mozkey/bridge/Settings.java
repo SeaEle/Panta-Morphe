@@ -112,6 +112,7 @@ final class Settings {
     static final class Section {
         final String title;
         final List<Item> items = new ArrayList<>();
+        boolean input;
         boolean debugOnly;  // shown in the test build only (debugBuild)
 
         Section(String title) {
@@ -124,6 +125,12 @@ final class Settings {
     private static Section section(String title) {
         Section s = new Section(title);
         SECTIONS.add(s);
+        return s;
+    }
+
+    private static Section inputSection(String title) {
+        Section s = section(title);
+        s.input = true;
         return s;
     }
 
@@ -196,63 +203,67 @@ final class Settings {
     static final String FLICK_TRACE_PERSONAL = "strip.flick_trace_personal";
     static final String GLIDE_MODE = "strip.glide_mode";
     static {
-        Section correction = section("QWERTYの打ち間違い補正");
+        // Keep the stored types and defaults, including the individual values behind
+        // combined controls. InputOptions only translates them at the UI boundary.
+        Section correction = inputSection("QWERTY");
         String[] modes = a(QwertyCorrection.OFF, QwertyCorrection.SUGGEST, QwertyCorrection.AUTO);
-        String[] labels = a("オフ", "候補のみ", "確定時に自動補正");
-        choice(correction, QWERTY_JA, "日本語（ローマ字）", QwertyCorrection.SUGGEST, modes, labels);
-        choice(correction, QWERTY_PAUSE, "最後の打鍵からライブ変換まで", "auto",
-            a("auto","250","400","650","1000","0"),
-            a("入力速度に合わせる（0.4〜0.65秒）","0.25秒","0.4秒","0.65秒","1秒","従来の動作"));
-        bool(correction, QWERTY_KEEP_READING, "入力途中の読みを守る",
-            "最後の打鍵から待つ間は、Gboardの打ち間違い補正を候補に出し、Zenzに読みの維持を求めます。従来の動作では適用しません", true);
+        String[] labels = a("オフ", "候補だけ表示", "確定時に自動補正");
+        String modeNote = "候補を自分で選ぶか、確かなときだけ自動で直すかを選びます。"
+                + "数字を文字に直すには候補を選びます。本体の「打ち間違い（実験的）」は別の設定です。";
+        choice(correction, QWERTY_JA, "日本語（ローマ字）", modeNote, QwertyCorrection.SUGGEST, modes, labels);
+        choice(correction, QWERTY_EN, "英語", modeNote, QwertyCorrection.SUGGEST, modes, labels);
+        choice(correction, QWERTY_PAUSE, "ライブ変換までの待ち時間",
+                "最後にキーを押してから変換を待つ時間です。途中で表示が変わるときは長めにします。"
+                + "「追加の待ち時間なし」でも、本体の待ち時間は残ります。", "auto",
+                a("auto", "250", "400", "650", "1000", "0"),
+                a("入力速度に合わせる（0.4〜0.65秒）", "0.25秒", "0.4秒", "0.65秒", "1秒", "追加の待ち時間なし"));
+        bool(correction, QWERTY_KEEP_READING, "入力途中の読みを保つ",
+                "変換を待つ間は、読みを変えずに補正案を候補に出します", true);
         bool(correction, QWERTY_STRONG, "日本語の補正を強化",
-            "文字抜け、余分な文字、複数の押し間違いも探します。オフで従来の補正に戻ります", true);
+                "文字の抜けや余分な文字、複数の押し間違いも探します", true);
         bool(correction, QWERTY_NET, "前後の文字からミスを推定",
-            "端末内の小型モデルで、抜けたキーや押し間違いを推定します。モデルだけで作った案は候補に表示します", true)
-            .dependsOn=QWERTY_STRONG;
-        bool(correction, QWERTY_LITE, "軽量モデルを使う",
-            "処理の負荷を抑えます。オンのときは大型モデルとスライド用の追加索引を使いません", false)
-            .dependsOn=QWERTY_NET;
-        choice(correction, QWERTY_DEEP, "大型モデルで候補を追加", "auto",
-              a("auto", "on", "off"),a("端末に合わせる", "オン", "オフ")).dependsOn=QWERTY_NET;
-        choice(correction, QWERTY_DIALECT, "方言の入力候補", RegionalJapanese.ALL,
-              a(RegionalJapanese.ALL, RegionalJapanese.OFF),a("全国共通", "オフ")).dependsOn=QWERTY_STRONG;
-        choice(correction, QWERTY_EN, "英語", QwertyCorrection.SUGGEST, modes, labels);
-        bool(correction, QWERTY_TOUCH, "キーの境界付近のタップを考慮",
-            "隣の文字も候補に含めます。タップの位置は保存しません", true);
+                "抜けた文字や押し間違いを端末内で推定します。推定だけで見つけた語は自動で確定しません", true);
+        bool(correction, QWERTY_LITE, "軽量", null, false);
+        choice(correction, QWERTY_DEEP, "大型モデル", "auto",
+                a("auto", "on", "off"), a("自動", "オン", "オフ"));
+        String[] regions = a(RegionalJapanese.ALL, RegionalJapanese.OFF);
+        String[] regionLabels = a("全国", "オフ");
+        choice(correction, QWERTY_DIALECT, "方言の候補", RegionalJapanese.ALL, regions, regionLabels);
+        bool(correction, QWERTY_TOUCH, "隣の文字も候補に出す",
+                "キーの端を押したときに使います。タップ位置は保存しません", true);
         bool(correction, QWERTY_FIT, "指のずれの調整を使う",
-            "「使い方」で測った傾向を、日本語の補正候補に反映します。調整前は標準のままです", true)
-            .dependsOn=QWERTY_TOUCH;
-        bool(correction, QWERTY_NUMBERS, "数字キーの押し間違い",
-            "単語に混ざった数字を近くの文字に直す候補を表示します。選んだときだけ反映します", true);
+                "測定したずれを日本語の補正に反映します。未測定なら標準です", true);
+        bool(correction, QWERTY_NUMBERS, "数字の押し間違い",
+                "単語に混ざった数字を、候補を選んだときだけ近くの文字に直します", true);
+        bool(correction, QWERTY_GLIDE_REVIEW, "指の動きで候補を追加",
+                "指の曲がり方や速さから、別の読みを最大1つ提案します", true);
+        String pathNote = "3回以上確定した語も候補にします。指の軌跡は保存しません";
+        bool(correction, QWERTY_PERSONAL_GLIDE, "学習した語も候補に", pathNote, true);
 
-        bool(correction, QWERTY_GLIDE_REVIEW, "スライドの軌跡から候補を追加",
-            "指の曲がり方や速度から、手動で選べる読みを1つ追加します。軽量モードでは使いません", true)
-            .dependsOn=QWERTY_STRONG;
-        bool(correction, QWERTY_PERSONAL_GLIDE, "スライド入力に学習した語を使う",
-            "3回以上確定した語の読みをタップで選べる候補に追加します。指の軌跡は学習しません。軽量モードでは使いません", true)
-            .dependsOn=QWERTY_STRONG;
-
-        Section flick = section("12キーの打ち間違い補正");
-        choice(flick, FLICK_JA, "12キーの日本語（かな）", QwertyCorrection.SUGGEST, modes, labels);
-        choice(flick, FLICK_EN, "12キーの英語（ABC）", QwertyCorrection.SUGGEST, modes, labels);
-        bool(flick, FLICK_STRONG, "12キーの補正を強化",
-            "行やフリックの方向、濁点・半濁点、小さい文字、抜け・重複・入れ替わりを組み合わせて探します", true);
-        bool(flick, FLICK_TOUCH, "指の位置とフリックの向きを考慮",
-            "境界近くや斜めに滑ったとき、隣の文字も調べます。位置や動きは保存しません", true);
-        bool(flick, FLICK_NUMBERS, "12キーの数字の押し間違い",
-            "単語に混ざった数字を同じ位置や隣のキーの文字に直す候補を出します。手動で選んだときだけ反映します", true);
-        bool(flick, FLICK_NET, "12キーの候補を機械学習で並べ替える",
-            "端末内で文字の並びや誤り方から、どの候補が近いかを推定します", true);
-        choice(flick, FLICK_SIZE, "12キーの処理量", "auto", a("auto","lite","standard","deep"),
-            a("端末に合わせる","軽量","標準","詳しく調べる")).dependsOn=FLICK_STRONG;
-        choice(flick, FLICK_DIALECT, "12キーの方言候補", RegionalJapanese.ALL,
-            a(RegionalJapanese.ALL,RegionalJapanese.OFF),a("全国共通","オフ"));
-        choice(flick, FLICK_LEARN, "12キーの個人学習", "follow",
-            a("follow","read","off"),a("共通の学習設定に従う","学習済みの語だけ使う","オフ"));
-        Section memory=section("補正の学習（両配列共通）");
-        choice(memory, QWERTY_LEARN, "打ち間違い補正の学習", "learn",
-            a("learn", "read", "off"), a("端末内で学習する", "学習済みの語だけ使う", "オフ"));
+        Section flick = inputSection("12キー");
+        choice(flick, FLICK_JA, "日本語（かな）", modeNote, QwertyCorrection.SUGGEST, modes, labels);
+        choice(flick, FLICK_EN, "英語（ABC）", modeNote, QwertyCorrection.SUGGEST, modes, labels);
+        bool(flick, FLICK_STRONG, "補正を強化",
+                "濁点や小さい文字、文字の抜け・重複・入れ替わりも探します", true);
+        bool(flick, FLICK_TOUCH, "フリックのずれを補う",
+                "斜めのフリックやキーの端では隣の文字も探します。位置や動きは保存しません", true);
+        bool(flick, FLICK_NUMBERS, "数字の押し間違い",
+                "数字を同じ位置や隣の文字に直す候補を出します。選んだときだけ反映します", true);
+        bool(flick, FLICK_NET, "候補の順番を調整",
+                "文字の並びや間違い方から、近い候補を端末内で選んで上に出します", true);
+        choice(flick, FLICK_SIZE, "補正の処理量",
+                "動作が重いときは「軽量」、より多くの候補を探すときは「詳しく調べる」を選びます。",
+                "auto", a("auto", "lite", "standard", "deep"),
+                a("端末に合わせる", "軽量", "標準", "詳しく調べる"));
+        choice(flick, FLICK_DIALECT, "方言の候補", RegionalJapanese.ALL, regions, regionLabels);
+        choice(flick, FLICK_LEARN, "12キーの学習",
+                "12キーだけ学習を制限できます。共通の設定で止めた学習は再開しません。", "follow",
+                a("follow", "read", "off"), a("共通の設定に従う", "学習済みの語だけ使う", "オフ"));
+        Section memory = inputSection("学習");
+        choice(memory, QWERTY_LEARN, "補正の学習",
+                "両方の配列に適用します。確定した語や選んだ補正を端末内に暗号化して保存します。"
+                + "「学習済みの語だけ使う」では新たに覚えません。オフにしてもデータは残ります。", "learn",
+                a("learn", "read", "off"), a("端末内で学習する", "学習済みの語だけ使う", "オフ"));
         Section strip = section("上段（文節の欄）");
         bool(strip, STRIP_HIDE_CANDIDATES, "文節を選ぶまで下の候補欄を隠す",
             "オフにすると、下の候補欄を常に表示します", true);
@@ -276,25 +287,22 @@ final class Settings {
         choice(word, WORD_REGISTER, "変換にない語を組み立てたとき", WORD_ASK,
             a(WORD_ASK, WORD_OFF), a("登録ボタンを出す", "何もしない"));
 
-        Section gestures = section("QWERTYのジェスチャー");
-        bool(gestures, SWIPE_DELETE, "削除キーを左にスワイプして文節を削除",
-            "左に引くたびに、日本語は1文節、英語は1単語ずつすぐに削除します。指を止めると削除も止まります", true);
-        choice(gestures, SWIPE_STEP, "1回の削除に必要な距離", "normal",
-            a("short", "normal", "wide"), a("短め", "標準", "長め")).dependsOn = SWIPE_DELETE;
-
-        Section flickGestures = section("12キーのジェスチャー");
-        bool(flickGestures, FLICK_TRACE, "12キーをなぞって単語を入力（試験版）",
-            "未確定の文字がないとき、3つ以上の行キーを曲がりながらなぞります。例「あ→ら→か→た→あ」で「ありがとう」。表示された候補をタップして入力します。ABCにも対応", false);
-        bool(flickGestures, FLICK_TRACE_PERSONAL, "12キーのなぞり入力に学習した語を使う",
-            "3回以上確定した語も候補にします。指の軌跡は保存しません。個人学習がオフの間は使いません", true).dependsOn=FLICK_TRACE;
-        bool(flickGestures, FLICK_DELETE, "12キーで削除キーを左にスワイプ",
-            "引くたびに日本語は1文節、英語は1単語ずつすぐ消えます。右に戻しても復元されません", true);
-        choice(flickGestures, FLICK_STEP, "12キーの削除に必要な距離", "normal",
-            a("short", "normal", "wide"), a("短め", "標準", "長め")).dependsOn = FLICK_DELETE;
+        Section gestures = inputSection("なぞり入力と削除");
+        choice(gestures, GLIDE_MODE, "日本語のスライド入力",
+                "QWERTYでローマ字のキーをなぞって日本語を入力します。「Gboardの設定に従う」では、"
+                + "グライド入力のオン・オフに合わせます。", "follow",
+                a("follow", "on", "off"), a("Gboardの設定に従う", "オン", "オフ"));
+        bool(gestures, FLICK_TRACE, "なぞり入力（試験版）",
+                "未確定の文字がないときに3つ以上の行をなぞり、候補をタップします。例「あ→ら→か→た→あ」で「ありがとう」。ABCにも対応します", false);
+        bool(gestures, FLICK_TRACE_PERSONAL, "学習した語も候補に", pathNote, true);
+        String[] steps = a("short", "normal", "wide");
+        String[] stepLabels = a("短め", "標準", "長め");
+        bool(gestures, SWIPE_DELETE, "左スワイプで削除", null, true);
+        choice(gestures, SWIPE_STEP, "QWERTY", "normal", steps, stepLabels);
+        bool(gestures, FLICK_DELETE, "左スワイプで削除", null, true);
+        choice(gestures, FLICK_STEP, "12キー", "normal", steps, stepLabels);
 
         Section glide = section("グライド入力");
-        choice(glide, GLIDE_MODE, "日本語のスライド入力", "follow",
-            a("follow", "on", "off"), a("Gboard の設定に従う", "オン", "オフ"));
         bool(glide, GLIDE_RERANK, "Mozc で候補を選び直す",
             "なぞった読みの候補から、変換しやすいものを Mozc で選びます。精度が上がる代わりに、指を離してから入力されるまで少し遅れることがあります", true);
         bool(glide, GLIDE_JOINT, "続けてなぞったとき前の部分を見直す（実験的）",
