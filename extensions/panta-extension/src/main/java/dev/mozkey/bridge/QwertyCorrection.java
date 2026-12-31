@@ -331,8 +331,25 @@ final class QwertyCorrection {
     // A fully resolved kana string may already express the intended reading.
     // Outside the small everyday set, require a clear repeat/transposition or
     // independent confirmation of the very same spelling by the edit network.
+    // A missing consonant can look convincing even when both sides of
+    // a word boundary are valid. Keep the proposal selectable in that case.
+    private boolean ambiguousVowel(String typed, String proposal) {
+        int n = typed.length();
+        if (n < 5 || n > RomanNet.LIMIT || proposal.length() != n) return false;
+        int at = 0;
+        while (at < n && typed.charAt(at) == proposal.charAt(at)) at++;
+        if (at < 2 || at == n || "あいうえお".indexOf(typed.charAt(at)) < 0 ||
+                !typed.regionMatches(at + 1, proposal, at + 1, n - at - 1)) return false;
+        for (int split = Math.min(at, n - 3); split >= 2; split--) {
+            if (knownReading(typed.substring(0, split)) && knownReading(typed.substring(split))) return true;
+        }
+        return false;
+    }
+
     private boolean unambiguousKana(String text,String proposal,NeuralCorrection verifier) {
-        if (!allKana(text) || KANA.contains(proposal)) return true;
+        if (!allKana(text)) return true;
+        if (ambiguousVowel(text, proposal)) return false;
+        if (KANA.contains(proposal)) return true;
         if (!knownReading(proposal)) return false;
         String a=RomajiDetector.lettersForReading(text,false);
         String b=RomajiDetector.lettersForReading(proposal,false);

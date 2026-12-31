@@ -5124,4 +5124,18 @@ public class QwertyInputTest {
         habitTrial("ohaygozaimasu","おはようございます",true,true);
         assertTrue(local.db.choices()>0);
     }
+
+    @Test public void twoValidReadingsKeepAmbiguousVowelCorrectionManual() throws Exception {
+        keyboard(true, false);
+        mode(Settings.QWERTY_JA, "auto");
+        mode(Settings.QWERTY_DIALECT, "off");
+        String draft = japaneseTaps("MATAAITA", false);
+        assertEquals("またあいた", draft);
+        finishExtra();
+        QwertyInput.Choice offer = SoftCommit.qwertyChoice();
+        assertNotNull(offer);
+        assertFalse(offer.selected);
+        assertEquals("またあした", offer.replacement);
+        finishJapanese(draft, draft);
+    }
 }
