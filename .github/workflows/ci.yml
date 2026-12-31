@@ -2,6 +2,12 @@ name: CI
 
 on:
   workflow_dispatch:
+    inputs:
+      qwerty_review:
+        description: 'Build the QWERTY review branch in this fork'
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [main]
   pull_request:
@@ -17,6 +23,16 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.qwerty_review && 'refs/heads/review/qwerty-correction-and-gestures' || '' }}
+          persist-credentials: false
+
+      - name: Record the source revision
+        run: git rev-parse HEAD
+
+      - name: Verify embedded QWERTY review data
+        if: github.event_name == 'workflow_dispatch' && inputs.qwerty_review
+        run: python3 qwerty-tools/verify_data.py
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -63,7 +79,10 @@ jobs:
           bash qwerty-tools/prepare-tests.sh
           bash gradlew -p qwerty-tools --max-workers=3 testBundle jar
           bash qwerty-tools/test-bundle.sh
-          python3 qwerty-tools/prepare_eval.py local-build/eval
+
+      - name: Verify the fork evaluation split
+        if: github.event_name != 'workflow_dispatch' || !inputs.qwerty_review
+        run: python3 qwerty-tools/prepare_eval.py local-build/eval
 
       - name: Build .mpp and run tests
         env:
