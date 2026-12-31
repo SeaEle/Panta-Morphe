@@ -1789,6 +1789,188 @@ public class QwertyInputTest {
         assertNull(t.suffix("houumonnai",7));
     }
 
+    // Fixed keyboard geometry. Normal imprecision on the other letters can
+    // supply more than three weak edges, even in an otherwise accurate word.
+    private void rimKey(char c,int offset) {
+        String[] rows={"1234567890","qwertyuiop","asdfghjkl","zxcvbnm"};
+        for(int y=0;y<rows.length;y++){
+            int x=rows[y].indexOf(c);
+            if(x>=0){
+                key(x*39+(y==0?19:offset),452+48*y+(y==0?38:20));
+                return;
+            }
+        }
+        fail("unknown key");
+    }
+
+    private void rimDraft(String taps,String edges,String draft) {
+        for(int i=0;i<taps.length();i++) {
+            char c=taps.charAt(i);
+            rimKey(c,edges.charAt(i)=='!'?2:33);
+        }
+        assertTrue(ic.setComposingText(draft,1));
+    }
+
+    @Test public void narrowBoundarySurvivesEarlierWeakTapsAndRequiresSelection() throws Exception {
+        keyboard(true,false,true);
+        mode(Settings.QWERTY_JA,"auto");
+        mode(Settings.QWERTY_LEARN,"off");
+        for(boolean select:new boolean[]{false,true}){
+            connection();
+            rimDraft("yasumomasu",".....!....","やすもます");
+            QwertyInput.Choice c=SoftCommit.qwertyChoice();
+            assertNotNull(c);assertFalse(c.selected);
+            int at=1;
+            while(at<c.size() && !"やすみます".equals(c.at(at)))at++;
+            assertTrue(at<c.size());
+            if(select)assertTrue(SoftCommit.qwertySelect(c,at));
+            SoftCommit.qwertyKey(null,true);
+            ic.commitText("やすもます",1);
+            assertEquals(select?"やすみます":"やすもます",text());
+        }
+    }
+
+    @Test public void bottomNumberRimCanRestoreAShortSyllableButNotAnAmount() throws Exception {
+        keyboard(true,false,true);
+        mode(Settings.QWERTY_JA,"auto");
+        rimDraft("ak8","...","あk8");
+        QwertyInput.Choice c=SoftCommit.qwertyChoice();
+        assertNotNull(c);assertFalse(c.selected);
+        assertTrue("あき".equals(c.replacement) || "あき".equals(c.alternative));
+        SoftCommit.qwertyKey(null,true);
+        ic.commitText("あk8",1);
+        assertEquals("あk8",text());
+        connection();
+        Settings.prefs(ime).edit().putBoolean(Settings.QWERTY_NUMBERS,false).commit();
+        rimDraft("ak8","...","あk8");
+        assertNull(SoftCommit.qwertyChoice());
+    }
+
+    @Test public void twoBoundariesPreserveTheMappedConvertedPrefixAndDoNotFinishTheVerb(){
+        RimTaps r=new RimTaps();
+        for(int i=0;i<9;i++)r.tap("oyogomaso".charAt(i),i==4||i==8?'i':(char)0);
+        String display="海で泳ご魔素",reading="うみでおよごまそ";
+        java.util.List<String[]> parts=java.util.Arrays.asList(new String[]{"海で","うみで","0"},
+            new String[]{"泳ご","およご","0"},new String[]{"魔素","まそ","0"});
+        QwertyInput.Choice c=r.converted(model,display,reading,RegionalJapanese.ALL,parts);
+        assertNotNull(c);
+        assertFalse(c.selected);
+        assertEquals("海でおよぎまし",c.replacement);
+        assertEquals(2,c.prefixLength);
+        assertNull(r.converted(model,display+"。",reading,RegionalJapanese.ALL,parts));
+        assertNull(r.converted(model,display,reading+"た",RegionalJapanese.ALL,parts));
+        parts.get(1)[2]="1";
+        assertNull(r.converted(model,display,reading,RegionalJapanese.ALL,parts));
+        r.clear();
+        assertNull(r.repair(model,"およごまそ",RegionalJapanese.ALL));
+    }
+
+    @Test public void rimAlternativesRejectOtherWordsIdentifiersAndDetachedEdges(){
+        RimTaps r=new RimTaps();
+        for(String keys:new String[]{"ohayou","ak8","asita","k8","romaji"}){
+            r.clear();
+            for(char k:keys.toCharArray())r.tap(k,k=='8'||k=='o'?'i':(char)0);
+            for(String safe:new String[]{"おはよう","あした","あ8じ","あk88","あk8.com","あK8","８月","ABC","ろまじ"})
+                assertNull(r.repair(model,safe,RegionalJapanese.ALL));
+        }
+        r.clear();
+        for(char c:"ak8".toCharArray())r.tap(c,c=='8'?'i':(char)0);
+        assertEquals("あき",r.repair(model,"あk8",RegionalJapanese.ALL));
+        assertNull(r.repair(model,"あk7",RegionalJapanese.ALL));
+        for(int j=0;j<16;j++)r.tap('a',(char)0);
+        assertNull(r.repair(model,"あk8",RegionalJapanese.ALL));
+    }
+
+    @Test public void narrowRimIsScopedToAnEnabledCurrentDraft() throws Exception {
+        keyboard(true,false,true);
+        mode(Settings.QWERTY_JA,"suggest");
+        mode(Settings.QWERTY_LEARN,"off");
+        String draft="やすもます";
+        Settings.prefs(ime).edit().putBoolean(Settings.QWERTY_TOUCH,false).commit();
+        rimDraft("yasumomasu",".....!....",draft);
+        assertNull(SoftCommit.qwertyChoice());
+        Settings.prefs(ime).edit().putBoolean(Settings.QWERTY_TOUCH,true).commit();
+        connection();
+        rimDraft("yasumomasu",".....!....",draft);
+        QwertyInput.Choice old=SoftCommit.qwertyChoice();
+        assertNotNull(old);
+        connection();
+        assertFalse(SoftCommit.qwertySelect(old,1));
+        mode(Settings.QWERTY_JA,"off");
+        rimDraft("yasumomasu",".....!....",draft);
+        assertNull(SoftCommit.qwertyChoice());
+    }
+
+    @Test public void replayBoundaryTaps() throws Exception {
+        String file=System.getProperty("mesh.replay");
+        if(file==null)return;
+        keyboard(true,false,true);
+        mode(Settings.QWERTY_JA,"auto");
+        mode(Settings.QWERTY_LEARN,"off");
+        RomajiDetector parser=new RomajiDetector();
+        java.util.List<String> pool=new java.util.ArrayList<>();
+        for(String line:java.nio.file.Files.readAllLines(new File(file).toPath())){
+            String keys=line.split("\t")[1].split(" ")[0];
+            if(keys.matches("[a-z]{8,14}"))pool.add(keys);
+        }
+        java.util.Collections.shuffle(pool,new java.util.Random(Long.getLong("mesh.rimSeed",958741L)));
+        String rows="qwertyuiop asdfghjkl zxcvbnm ";
+        for(String kind:new String[]{"clean","centre","one","two","digit"}){
+            int n=0,hit=0,top=0,offered=0,changed=0,correct=0,wrong=0;
+            StringBuilder outcomes=new StringBuilder();
+            for(String word:pool){
+                if(n>=Integer.getInteger("mesh.samples",150))break;
+                String target=parser.convertLenient(word,true);
+                if(!target.matches("[ぁ-ゖ]{3,}"))continue;
+                StringBuilder raw=new StringBuilder(word);
+                int need="clean".equals(kind)?0:"two".equals(kind)?2:1;
+                for(int i=word.length()-2;i>=1 && need>0;i--){
+                    int x=rows.indexOf(word.charAt(i));
+                    if("digit".equals(kind)){
+                        if(x>=10 || "iueo".indexOf(word.charAt(i))<0)continue;
+                        raw.setCharAt(i,KeyErrors.NUMBERS.charAt(x));
+                    }else{
+                        if(rows.charAt(x+1)==' ')continue;
+                        raw.setCharAt(i,rows.charAt(x+1));
+                    }
+                    need--;i--;
+                }
+                if(need!=0)continue;
+                String draft=parser.convertLenient(raw.toString(),true);
+                if(!"clean".equals(kind) && draft.equals(target))continue;
+                connection();
+                for(int i=0;i<raw.length();i++){
+                    int offset=raw.charAt(i)!=word.charAt(i) ? ("centre".equals(kind)?19:2)
+                        : ("clean".equals(kind) && i==word.length()-2?2:i%2==0?33:19);
+                    rimKey(raw.charAt(i),offset);
+                }
+                ic.setComposingText(draft,1);
+                finishExtra();
+                QwertyInput.Choice c=SoftCommit.qwertyChoice();
+                int priorHit=hit;
+                if(c!=null){
+                    offered++;
+                    if(target.equals(c.replacement))top++;
+                    for(int j=1;j<c.size();j++)if(target.equals(c.at(j))){hit++;break;}
+                }
+                SoftCommit.qwertyKey(null,true);
+                ic.commitText(draft,1);
+                if(!draft.equals(text())){
+                    changed++;
+                    if(!target.equals(text()))wrong++;
+                }
+                if(target.equals(text()))correct++;
+                outcomes.append(hit>priorHit?'1':'0');
+                n++;
+            }
+            System.out.println("rimtest "+kind+" n="+n+" hit="+hit+" top="+top+
+                " offered="+offered+" changed="+changed+" correct="+correct+" wrong="+wrong);
+            if(Boolean.getBoolean("mesh.rimPairs"))System.out.println("pairs "+kind+" "+outcomes);
+            assertTrue(n>0);
+            if("clean".equals(kind))assertEquals(0,changed);
+        }
+    }
+
     // Optional reproducible replay of a dictionary split. These are simulated
     // IME events and fixed segment boundaries. No device history is used.
     @Test public void replayConvertedSentences() throws Exception {

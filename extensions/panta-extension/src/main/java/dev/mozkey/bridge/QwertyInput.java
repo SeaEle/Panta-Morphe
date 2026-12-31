@@ -178,6 +178,7 @@ final class QwertyInput {
         alphabet=saved;
     }
     private final TouchEvidence touch=new TouchEvidence();
+    private final RimTaps rims=new RimTaps();
 
     static final class Choice {
         final String original, replacement, alternative, reserve, extra;
@@ -312,7 +313,7 @@ final class QwertyInput {
     }
 
     void clear() {
-        touch.reset();
+        resetTouch();
         strokes.reset();
         clearChoice();
     }
@@ -342,20 +343,29 @@ final class QwertyInput {
     }
 
     void key(InputMethodService ime,Language lang,boolean separator,char primary,char edge) {
+        key(ime,lang,separator,primary,edge,(char)0);
+    }
+
+    private void resetTouch() {
+        touch.reset();
+        rims.clear();
+    }
+
+    void key(InputMethodService ime,Language lang,boolean separator,char primary,char edge,char rim) {
         strokes.reset();
         if (!available(ime)) { clear(); return; }
         EditorInfo e = ime.getCurrentInputEditorInfo();
         if (separator && e == field) {
             cancelExtra();
             lookup=null;
-            touch.reset();
+            resetTouch();
             boundaryUntil = SystemClock.uptimeMillis() + 900;
             letterUntil = 0;
             return;
         }
         long now=SystemClock.uptimeMillis();
         if (field!=e || language!=lang || now>letterUntil || glideReading!=null ||
-                primary==0 || pending!=null && pending.explicit) touch.reset();
+                primary==0 || pending!=null && pending.explicit) resetTouch();
         AlphabetBoundary handoff=alphabet;
         if(lang!=Language.ENGLISH || pending!=null && pending.explicit || handoff!=null &&
             (!mixedEnabled(ime) || !handoff.advance(e,primary,now)))handoff=null;
@@ -368,9 +378,10 @@ final class QwertyInput {
         letterUntil = now + 1200;
         if (primary!=0 && !QwertyCorrection.OFF.equals(mode(ime)) &&
                 Settings.bool(ime,Settings.QWERTY_TOUCH,true) &&
-                (lang!=Language.JAPANESE || Settings.bool(ime,Settings.QWERTY_STRONG,true)))
+                (lang!=Language.JAPANESE || Settings.bool(ime,Settings.QWERTY_STRONG,true))) {
             touch.tap(primary,edge);
-        else touch.reset();
+            if (lang==Language.JAPANESE) rims.tap(primary,rim);
+        } else resetTouch();
     }
 
     void flickKey(InputMethodService ime,Language lang) {
@@ -379,7 +390,7 @@ final class QwertyInput {
         EditorInfo target=ime.getCurrentInputEditorInfo();
         if(!flick || field!=target || language!=lang || now>letterUntil ||
                 pending!=null && pending.explicit)strokes.reset();
-        touch.reset();
+        resetTouch();
         clearChoice();
         flick=true;
         field=target;
@@ -445,7 +456,7 @@ final class QwertyInput {
             return;
         }
         if (letterUntil == 0 || SystemClock.uptimeMillis() > letterUntil) {
-            touch.reset();
+            resetTouch();
             if (lastDisplay != null && !lastDisplay.equals(display)) clear();
             return;
         }
@@ -453,7 +464,7 @@ final class QwertyInput {
         tail=null;
         String mode = mode(ime);
         if (QwertyCorrection.OFF.equals(mode) || display.isEmpty() || display.length() > 64) {
-            touch.reset();
+            resetTouch();
             return;
         }
         if(alphabet!=null && language==Language.ENGLISH) {
@@ -499,7 +510,7 @@ final class QwertyInput {
         boolean enhanced=language==Language.JAPANESE && Settings.bool(ime, Settings.QWERTY_STRONG, true);
         boolean honorific=enhanced && converted && model.convertedHonorific(display,reading,pieces);
         boolean useNet=enhanced && !honorific && Settings.bool(ime,Settings.QWERTY_NET,true);
-        if (touch.length!=0 && !Settings.bool(ime,Settings.QWERTY_TOUCH,true)) touch.reset();
+        if (touch.length!=0 && !Settings.bool(ime,Settings.QWERTY_TOUCH,true)) resetTouch();
         boolean lite=useNet && Settings.bool(ime,Settings.QWERTY_LITE,false);
         boolean deep=useNet && deepEnabled(ime,lite,capable);
         if (deep && large==null && !preparing && !failedLarge) warmLarge();
@@ -513,7 +524,10 @@ final class QwertyInput {
             // A particle can delimit a longer, partially converted word.
             // Do not mistake a particle inside the open word for a better cut.
             if(end!=null && (span==null || span.prefix.length()>end.prefix.length())) {
-                if(end.protect()) return;
+                if(end.protect()) {
+                    pending=rims.converted(model,display,reading,dialect,pieces);
+                    return;
+                }
                 tail=end;
                 hints=tail.hints(touch);
             }
@@ -535,6 +549,13 @@ final class QwertyInput {
                 m=QwertyLearning.personalize(ime,model,language,query,base,false);
             }
         }
+        // Add only to the current unpicked reading. An explicit personal decision,
+        // a converted surface and the already converted prefix take precedence.
+        if (enhanced && !honorific && m==base && (m==null || !m.confident && m.reserve==null) &&
+                query.equals(tail==null ? display : tail.surface)) {
+            String repair=rims.repair(model,query,dialect);
+            if (repair!=null) m=base=Match.append(query,m,repair);
+        }
         if (useNet && m==base && (m==null || !m.value.equals(tail==null?display:tail.surface)) &&
                 (model.extraAllowed(query,m,dialect) || model.canAppend(query,m,dialect,deep && large!=null))) {
             extra=new Supplement(model,deep ? large : null,query,m,bias,dialect,mode,
@@ -544,7 +565,11 @@ final class QwertyInput {
         if (language!=Language.JAPANESE || enhanced)
             lookup=QwertyLearning.search(ime,model,language,query,m);
         if (tail!=null) m=tail.join(m);
-        if (m == null || m.value.equals(display)) return;
+        if (m == null || m.value.equals(display)) {
+            if (useNet && converted && tail==null && m==base)
+                pending=rims.converted(model,display,reading,dialect,pieces);
+            return;
+        }
         boolean auto = !converted && m.confident && !KeyErrors.hasNumber(display) &&
                        QwertyCorrection.AUTO.equals(mode);
         pending=Choice.offer(display,m,auto?1:0,tail==null ? 0 : tail.prefix.length(),null);

@@ -1452,6 +1452,26 @@ final class Glide {
         return winner;
     }
 
+    // Only a narrow band at a shared horizontal boundary is strong evidence.
+    // The number row can have a different height; use its own bottom quarter.
+    private static char rimNeighbor(char source,float x,float y,char edge) {
+        boolean number=KeyErrors.digit(source);
+        RectF r=number ? numberKeys.get(source) : keys.get(source);
+        if (r==null || !r.contains(x,y) || r.width()<1 || r.height()<1) return 0;
+        if (number) {
+            if (y<r.bottom-r.height()*.25f) return 0;
+            char below=KeyErrors.TOP.charAt(KeyErrors.NUMBERS.indexOf(source));
+            RectF other=keys.get(below);
+            return other!=null && x>=other.left && x<other.right &&
+                    Math.abs(other.top-r.bottom)<=r.height()*.18f ? below : 0;
+        }
+        if (edge==0 || Math.min(x-r.left,r.right-x)>r.width()*.08f) return 0;
+        RectF other=keys.get(edge);
+        if (other==null || Math.abs(r.centerY()-other.centerY())>r.height()*.2f) return 0;
+        float gap=x<r.centerX()?r.left-other.right:other.left-r.right;
+        return Math.abs(gap)<=r.width()*.16f ? edge : 0;
+    }
+
     private static boolean onNumberRow(float x, float y) {
         RectF q=keys.get('q');
         if (q==null || y>=q.top || x<letters.left || x>=letters.right) return false;
@@ -1507,7 +1527,9 @@ final class Glide {
         if (primary==0) for (Map.Entry<Character,RectF> e:numberKeys.entrySet()) {
             if(e.getValue().contains(x,y)) { primary=e.getKey(); break; }
         }
-        SoftCommit.qwertyKey(lang,false,primary,edgeNeighbor(primary,x,y));
+        char edge=edgeNeighbor(primary,x,y);
+        char rim=lang==QwertyCorrection.Language.JAPANESE ? rimNeighbor(primary,x,y,edge) : 0;
+        SoftCommit.qwertyKey(lang,false,primary,edge,rim);
     }
 
     // Word-boundary classification only. EnterSwipe and SoftCommit own all Enter actions.
