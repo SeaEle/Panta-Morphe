@@ -73,8 +73,10 @@ jobs:
           chmod +x gradlew
           ./gradlew :patches:test :patches:generatePatchesList --no-daemon
           ./gradlew :patches:buildAndroid --no-daemon
-          unzip -Z1 patches/build/libs/*.mpp > "$RUNNER_TEMP/mesh-entries.txt"
+          VERSION=$(grep -E '^version\s*=' gradle.properties | cut -d'=' -f2 | tr -d ' \r')
+          bundle="patches/build/libs/patches-${VERSION}.mpp"
+          unzip -tq "$bundle"
+          unzip -Z1 "$bundle" > "$RUNNER_TEMP/mesh-entries.txt"
+          grep -Fx 'classes.dex' "$RUNNER_TEMP/mesh-entries.txt"
           grep -Fx 'panta/libs/arm64-v8a/libpanta_roman.so' "$RUNNER_TEMP/mesh-entries.txt"
           grep -Fx 'extensions/panta-mozkey.rve' "$RUNNER_TEMP/mesh-entries.txt"
-          VERSION=$(grep -E '^version\s*=' gradle.properties | cut -d'=' -f2 | tr -d ' \r')
-          unzip -l "patches/build/libs/patches-${VERSION}.mpp" | grep -q "classes\.dex"
