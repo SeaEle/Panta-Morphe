@@ -20,6 +20,8 @@ python3 "$out/qwerty-tools/compare_generation.py" "$out/inputs" "$out/results" -
 
 ## キーボードの試験
 
+既定の試験は Android 14（API 34）で実行します。設定画面には Android 9（API 28）と 11（API 30）を指定した互換性試験もあり、同じ手順で実行します。オフラインで ROBOLECTRIC_SDK_DIR を指定する場合は、Robolectric 4.14.1 の実行用 Android 9・11・14 とリソース参照用 Android 15 の JAR を用意してください。
+
 Linux または WSL で JDK 21、Android SDK 36、Python 3.11 以降を用意し、`ANDROID_HOME` を Android SDK のディレクトリに設定します。SDK のコマンドラインツール、curl、unzip、sha256sum を使用します。初回は依存ライブラリを取得します。
 
 ```bash

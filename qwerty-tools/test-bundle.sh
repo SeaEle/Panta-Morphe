@@ -8,7 +8,7 @@ if [[ ! -d "$runtime/test" ]]; then
   echo "First run gradle -p qwerty-tools testBundle jar" >&2
   exit 1
 fi
-opts=(-Drobolectric.enabledSdks=34)
+opts=(-Drobolectric.enabledSdks=28,30,34)
 if [[ -n "${MESH_REPLAY:-}" ]]; then
   opts+=("-Dmesh.replay=$(realpath "$MESH_REPLAY")" "-Dmesh.samples=${MESH_SAMPLES:-200}")
 fi
