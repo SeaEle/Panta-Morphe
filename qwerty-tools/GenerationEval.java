@@ -33,7 +33,7 @@ public final class GenerationEval {
             case "new-full": secondary = new RomanNet(Files.readAllBytes(Paths.get(args[4]))); break;
             default: throw new IllegalArgumentException(mode);
         }
-        if (primary == null || primary.lite != lite || mode.endsWith("full") &&
+        if (primary == null || primary.lite && !lite || mode.endsWith("full") &&
                 (secondary == null || secondary.lite)) throw new IllegalStateException("Missing model");
         QwertyCorrection model = new QwertyCorrection(
                 DictionaryLoader.fromZipFile(new File(args[0])), primary, secondary, false);

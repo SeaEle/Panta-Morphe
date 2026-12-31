@@ -97,7 +97,7 @@ final class QwertyInput {
             this.mode=mode;
             this.learning=learning;
             this.usedTouch=hints!=null;
-            this.edges=hints==null || lite ? null : hints.snapshot();
+            this.edges=hints==null ? null : hints.snapshot();
             this.fallback=fallback;
             this.fallbackHints=fallback==null ? null : fallback.hints(hints);
             this.lite=lite;
@@ -529,7 +529,7 @@ final class QwertyInput {
         float[] bias=useNet ? QwertyLearning.bias(ime) : null;
         String dialect=enhanced ? Settings.string(ime,Settings.QWERTY_DIALECT,RegionalJapanese.ALL) :
                 RegionalJapanese.OFF;
-        TouchEvidence hints=touch.active() || useNet && !lite && touch.length>=5 ? touch : null;
+        TouchEvidence hints=touch.active() || useNet && touch.length>=5 ? touch : null;
         JapaneseTail span=useNet ? JapaneseTail.locate(model,display,reading,dialect,pieces) : null;
         if(useNet && converted && pieces!=null) {
             JapaneseTail end=JapaneseTail.convertedEnd(model,display,reading,dialect,pieces);

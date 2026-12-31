@@ -268,11 +268,11 @@ public class SettingsScreensTest {
         assertTrue(shows(correction, "確定時に自動補正"));
         assertFalse(shows(correction, "ライブ変換までの待ち時間"));
         View roman = open(c, "QWERTYの詳細").getWindow().getDecorView();
-        assertNotNull(exactLabel(roman, "軽量"));
+        assertNotNull(exactLabel(roman, "超軽量"));
         open(c, "12キーの詳細");
         View gestures = open(a, "グライド入力と削除").getWindow().getDecorView();
         assertTrue(shows(gestures, "短め"));
-        assertTrue(shows(gestures, "補正の処理量が「軽量」"));
+        assertTrue(shows(gestures, "補正の処理量が「超軽量」"));
         assertFalse(button(gestures, "指の動きで候補を追加").isEnabled());
         assertEquals(saved, Settings.prefs(a).getAll());
     }
@@ -320,10 +320,10 @@ public class SettingsScreensTest {
         SettingsActivity a = open(correction(), "QWERTYの詳細");
         View root = a.getWindow().getDecorView();
         pick(root, "補正の処理量");
-        pick(dialog(), "詳しく調べる");
+        pick(dialog(), "フル");
         assertTrue(QwertyInput.deepEnabled(a, false, false));
         pick(root, "補正の処理量");
-        pick(dialog(), "軽量");
+        pick(dialog(), "超軽量");
         assertEquals("on", Settings.string(a, Settings.QWERTY_DEEP, "auto"));
         assertTrue(Settings.on(Settings.prefs(a), Settings.QWERTY_LITE));
         pick(root, "補正の処理量");

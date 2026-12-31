@@ -223,7 +223,7 @@ final class Settings {
                 "文字の抜けや余分な文字、複数の押し間違いも探します", true);
         bool(correction, QWERTY_NET, "前後の文字からミスを推定",
                 "抜けた文字や押し間違いを端末内で推定します。推定だけで見つけた語は自動で確定しません", true);
-        bool(correction, QWERTY_LITE, "軽量", null, false);
+        bool(correction, QWERTY_LITE, "超軽量", null, false);
         choice(correction, QWERTY_DEEP, "大型モデル", "auto",
                 a("auto", "on", "off"), a("自動", "オン", "オフ"));
         String[] regions = a(RegionalJapanese.ALL, RegionalJapanese.OFF);
@@ -252,9 +252,9 @@ final class Settings {
         bool(flick, FLICK_NET, "候補の順番を調整",
                 "文字の並びや間違い方から、近い候補を端末内で選んで上に出します", true);
         choice(flick, FLICK_SIZE, "補正の処理量",
-                "動作が重いときは「軽量」、より多くの候補を探すときは「詳しく調べる」を選びます。",
+                "動作が重いときは「超軽量」、より多くの候補を探すときは「フル」を選びます。",
                 "auto", a("auto", "lite", "standard", "deep"),
-                a("端末に合わせる", "軽量", "標準", "詳しく調べる"));
+                a("端末に合わせる", "超軽量", "標準", "フル"));
         choice(flick, FLICK_DIALECT, "方言の候補", RegionalJapanese.ALL, regions, regionLabels);
         choice(flick, FLICK_LEARN, "12キーの学習",
                 "12キーだけ学習を制限できます。共通の設定で止めた学習は再開しません。", "follow",

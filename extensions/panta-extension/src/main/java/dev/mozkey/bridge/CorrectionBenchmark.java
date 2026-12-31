@@ -12,7 +12,7 @@ import java.util.function.BooleanSupplier;
 
 /** Optional synthetic candidate search. No editor, user lexicon, or persistence. */
 final class CorrectionBenchmark {
-    static final String[] LABELS={"軽量","標準","詳しく調べる"};
+    static final String[] LABELS={"超軽量","標準","フル"};
     // The two layouts already use different stored values.
     private static final String[][] VALUES={{"lite","off","on"},{"lite","standard","deep"}};
     private static final String[] ROMAN={"ありがつお","こんいりじゃ","おねがいしあす","きかう","ものｍｒし",
@@ -57,9 +57,9 @@ final class CorrectionBenchmark {
             for (int i=0;i<times.length;i++) {
                 if (times[i]!=null) b.append(LABELS[i]).append("　").append(times[i].describe()).append('\n');
             }
-            if (times[best].p90>TARGET_NS) b.append("軽量でも時間がかかります。ほかのアプリを閉じて再測定できます。\n");
+            if (times[best].p90>TARGET_NS) b.append("超軽量でも時間がかかります。ほかのアプリを閉じて再測定できます。\n");
             if (!note.isEmpty()) b.append(note).append('\n');
-            if (!flick && best==0) b.append("軽量にするとグライド入力の追加候補も止まります。\n");
+            if (!flick && best==0) b.append("超軽量にするとグライド入力の追加候補も止まります。\n");
             return b.toString().trim();
         }
 

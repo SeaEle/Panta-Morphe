@@ -145,8 +145,8 @@ final class QwertyCorrection {
     }
 
     static QwertyCorrection configured(DictionaryLoader data,boolean useNet,boolean lite) {
-        // Called on the loader thread. Do not initialize the large network or
-        // its spelling index in lite mode. A later change can still load either.
+        // Warm the selected PQR2 model and its shared spelling index on the loader.
+        // Keep the standard slot independent so a settings change needs no restart.
         NeuralCorrection loaded=useNet ? (lite ? Lite.NETWORK : Standard.NETWORK) : null;
         return new QwertyCorrection(data,lite ? null : loaded);
     }
@@ -547,7 +547,7 @@ final class QwertyCorrection {
                 break;
             }
         }
-        if (active!=null && !lite && base!=null && base.confident)
+        if (active!=null && base!=null && base.confident)
             base=touchModel.checkCompeting(this,typed,base,allKana(typed));
         if (regionalOn && base!=null && base.confident && typed!=null) {
             // A repeated kana may be one duplicate tap away from a regional
@@ -562,7 +562,7 @@ final class QwertyCorrection {
         if (regionalOn && base!=null && base.confident) base=regional.protectAuto(typed,base);
         if (nn!=null && (base==null || !base.confident)) return nn;
         if (touch!=null && (language==Language.ENGLISH || enhanced))
-            base=touchModel.apply(this,language,typed,base,touch,regionalOn,active!=null && !lite);
+            base=touchModel.apply(this,language,typed,base,touch,regionalOn,active!=null);
         if (language==Language.ENGLISH) return EnglishSlips.fill(this,english,listed,EVERYDAY,typed,base);
         if (language==Language.JAPANESE && (touch==null || touch.count==0)) base=preserveCompound(typed,base);
         // A leading key can distinguish two legitimate nouns. Preserve the
@@ -575,7 +575,7 @@ final class QwertyCorrection {
                     raw.charAt(0)!=raw.charAt(1) && raw.endsWith(word))
                 base=new Match(base.value,base.alternative,base.reserve,base.extra,false);
         }
-        if (active!=null && !lite && touch!=null && touch.count==0 && base!=null &&
+        if (active!=null && touch!=null && touch.count==0 && base!=null &&
                 base.confident && !allKana(typed))
             base=MissedKeys.guard(this,typed,base,dialect,touch);
         if (active==null) return complete(typed,base,null,bias,regionalOn,null,null);
@@ -618,12 +618,12 @@ final class QwertyCorrection {
     private Match ranked(String typed,Match base,float[] bias,String dialect,boolean lite,TouchEvidence touch,
                  NeuralCorrection helper,java.util.function.BooleanSupplier cancelled,
                  java.util.function.Consumer<Match> preview) {
-        if (lite || !extraAllowed(typed,base,dialect)) {
-            if (!lite && canAppend(typed,base,dialect,helper!=null)) {
+        if (!extraAllowed(typed,base,dialect)) {
+            if (canAppend(typed,base,dialect,helper!=null)) {
                 String spell=alternateSpelling(typed,touch);
                 Match fixed=RegionalJapanese.OFF.equals(dialect) ? base : regional.fill(this,typed,spell,base,true);
                 if(fixed.reserve!=null || cancelled!=null && cancelled.getAsBoolean())return fixed;
-                return network(false).reserve(this,typed,spell,fixed,cancelled);
+                return network(lite).reserve(this,typed,spell,fixed,cancelled);
             }
             return delayed(typed,base,bias,dialect,lite,cancelled,null);
         }
@@ -636,7 +636,7 @@ final class QwertyCorrection {
             for(int i=0;i<typed.length();i++) if(typed.charAt(i)>='ぁ' && typed.charAt(i)<='ゖ') kana++;
             if(kana>=2 && (kana!=typed.length() || spell.length()>=6)) {
                 aligned=new RomanRank.Evidence();
-                Match hit=network(false).alternate(this,typed,spell,kana,null,cancelled,aligned);
+                Match hit=network(lite).alternate(this,typed,spell,kana,null,cancelled,aligned);
                 if (deep && base==null && touch.count==0 && hit!=null && hit.alternative==null &&
                         aligned.confidence>=1.25f) {
                     early=hit;
@@ -645,7 +645,7 @@ final class QwertyCorrection {
             }
         }
         if (cancelled!=null && cancelled.getAsBoolean()) return base;
-        Match result=delayed(typed,base,bias,dialect,false,cancelled,primary);
+        Match result=delayed(typed,base,bias,dialect,lite,cancelled,primary);
         if (cancelled!=null && cancelled.getAsBoolean()) return result;
         NumberRecovery numbers=deep && primary.numberKeys!=null && primary.numberKeys.length()>=6 ?
                 new NumberRecovery(primary.numberKeys,primary.kana,primary.logits):null;

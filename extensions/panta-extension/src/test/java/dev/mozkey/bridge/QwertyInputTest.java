@@ -1230,7 +1230,14 @@ public class QwertyInputTest {
             String shown=edgeTaps(true,keys,"............");
             finishExtra();
             QwertyInput.Choice c=SoftCommit.qwertyChoice();
-            assertTrue(pref,c==null || !"けんとうさぎょう".equals(c.replacement) && !"けんとうさぎょう".equals(c.alternative));
+            if (lite) {
+                // The 96-wide student also consumes matching key spellings.
+                assertNotNull(c);
+                assertFalse(c.selected);
+                assertTrue("けんとうさぎょう".equals(c.replacement) || "けんとうさぎょう".equals(c.alternative));
+            } else {
+                assertTrue(pref,c==null || !"けんとうさぎょう".equals(c.replacement) && !"けんとうさぎょう".equals(c.alternative));
+            }
             finishJapanese(shown,shown);
             Settings.prefs(ime).edit().putBoolean(pref,!lite).commit();
         }
@@ -1312,15 +1319,16 @@ public class QwertyInputTest {
         keyboard(true,false);
         mode(Settings.QWERTY_JA,"auto");
         mode(Settings.QWERTY_DEEP,"off");
-        for(int test=0;test<4;test++) {
+        for(int test=0;test<5;test++) {
             Settings.prefs(ime).edit().putBoolean(Settings.QWERTY_TOUCH,test!=1)
                     .putBoolean(Settings.QWERTY_LITE,test==2).commit();
             connection();
             String shown=edgeTaps(true,"htiikumei",test==0 ? "........." : "...>.....");
             if(test==3) Settings.prefs(ime).edit().putBoolean(Settings.QWERTY_TOUCH,false).commit();
+            if(test==4) Settings.prefs(ime).edit().putBoolean(Settings.QWERTY_LITE,true).commit();
             finishExtra();
             QwertyInput.Choice c=SoftCommit.qwertyChoice();
-            if (test==0) {
+            if (test==0 || test==2) {
                 // The centre path now recognises ti even though the IME's
                 // ordinary reverse mapping spells ち as chi. No edge is needed.
                 assertNotNull(c);
@@ -1333,7 +1341,7 @@ public class QwertyInputTest {
             }
             finishJapanese(shown,shown);
         }
-        Settings.prefs(ime).edit().putBoolean(Settings.QWERTY_TOUCH,true).commit();
+        Settings.prefs(ime).edit().putBoolean(Settings.QWERTY_TOUCH,true).putBoolean(Settings.QWERTY_LITE,false).commit();
         connection();
         String onCenter=edgeTaps(true,"aukitonn","........");
         finishExtra();
@@ -3928,12 +3936,12 @@ public class QwertyInputTest {
         for(String[] p:new String[][]{{"みずたまねき","みずたまねこ"},{"あおいねき","あおいねこ"}})
             local.update(PersonalLexicon.decision(JAPANESE,p[0],p[1],false));
         float[] learned=QwertyLearning.bias(ime);
-        // The larger network can infer this old transfer case before seeing
-        // user choices. Check the original before/after behavior in lite mode.
-        assertNull(model.suggest(JAPANESE,"しれみの",true,true,null,true));
-        QwertyCorrection.Match transfer=model.suggest(JAPANESE,"しれみの",true,true,learned,true);
+        // The new student knows the old example even without a bias. Check
+        // transfer on a different word with no overlap in the saved decisions.
+        assertNull(model.suggest(JAPANESE,"あきばき",true,true,null,true));
+        QwertyCorrection.Match transfer=model.suggest(JAPANESE,"あきばき",true,true,learned,true);
         assertNotNull(transfer);
-        assertEquals("しれもの",transfer.value);
+        assertEquals("あきばこ",transfer.value);
         assertFalse(transfer.confident);
         int cell=26*('i'-'a')+'o'-'a';
         assertTrue(learned[cell]>0 && learned[cell]<=1.75f);
@@ -3947,6 +3955,7 @@ public class QwertyInputTest {
         local.update(PersonalLexicon.decision(JAPANESE,"あおいねき","",false));
         assertNull(QwertyLearning.bias(ime));
         assertTrue(learned[cell]>0);
+        assertNull(model.suggest(JAPANESE,"あきばき",true,true,QwertyLearning.bias(ime),true));
         for(int i=0;i<2;i++) {
             local.update(PersonalLexicon.decision(JAPANESE,"あおいねき","あおいねこ",true));
             local.update(PersonalLexicon.decision(JAPANESE,"ありが5おう","ありがとう",false));
@@ -4677,7 +4686,8 @@ public class QwertyInputTest {
         assertEquals(1_000_000_000L,WordDatabase.MAX_BYTES);
         assertEquals(1_000_000_000L,RomanNet.MAX_BYTES);
         assertTrue(RomanWeights.BYTES+(long)RomanLiteWeights.BYTES<=RomanNet.MAX_BYTES);
-        assertTrue(RomanLiteWeights.NETWORK.lite);
+        assertEquals(250484, RomanLiteWeights.BYTES);
+        assertFalse(RomanLiteWeights.NETWORK.lite);
         assertNotNull(RomanWeights.NETWORK);
         File file=new File(ime.getNoBackupFilesDir(),"synthetic-cap-"+java.util.UUID.randomUUID()+".db");
         long cap=256*1024L;

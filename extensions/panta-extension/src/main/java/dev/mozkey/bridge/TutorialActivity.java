@@ -1053,7 +1053,7 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
             }
         }
         scores.addView(text("各行の数値は候補を探す時間の中央値と、90%の処理が終わる時間です。各30回のうち27回以上が35 ms以内に収まる、最も詳しい設定をすすめます。",14,c.onSurfaceVariant,false),below(dp(16)));
-        scores.addView(text("「詳しく調べる」はフルモデルです。端末の負荷で結果が変わります。補正精度や画面の表示時間は測りません。",14,c.onSurfaceVariant,false),below(dp(8)));
+        scores.addView(text("端末の負荷で結果が変わります。補正精度や画面の表示時間は測りません。",14,c.onSurfaceVariant,false),below(dp(8)));
     }
 
     private void addTapLesson(LinearLayout l) {

@@ -39,10 +39,10 @@ final class InputOptions {
             Kind.CHOICE, "both", new String[]{"both", "qwerty", "flick", "off"},
             new String[]{"両方の配列", "QWERTYだけ", "12キーだけ", "オフ"});
     private static final Item SIZE = new Item(QWERTY_DEEP, "補正の処理量",
-            "「軽量」は負荷を抑え、グライド入力の追加候補も止めます。「標準」は小型モデルを使い、"
-            + "「詳しく調べる」は大型モデルも使います。「端末に合わせる」ではメモリに応じて大型モデルを追加します。",
+            "「超軽量」は負荷を抑え、グライド入力の追加候補も止めます。「標準」は処理量と精度のバランスを取り、"
+            + "「フル」は必要なときに大型モデルも使います。「端末に合わせる」ではメモリに応じて大型モデルを追加します。",
             Kind.CHOICE, "auto", new String[]{"auto", "lite", "off", "on"},
-            new String[]{"端末に合わせる", "軽量", "標準", "詳しく調べる"});
+            new String[]{"端末に合わせる", "超軽量", "標準", "フル"});
 
     static Item item(String key) {
         if (SWIPE_STEP.equals(key)) return SWIPE;
@@ -111,7 +111,7 @@ final class InputOptions {
         if (QWERTY_KEEP_READING.equals(key) && LiveTyping.millis(c) == 0)
             return "待ち時間を設定すると使えます";
         if (FLICK_SIZE.equals(key) && !bool(c, FLICK_STRONG, true))
-            return "「補正を強化」がオフの間は軽量です";
+            return "「補正を強化」がオフの間は超軽量です";
         if (FLICK_LEARN.equals(key) && !QwertyLearning.usesHistory(c, false))
             return "共通の学習がオフです";
         if (FLICK_TRACE_PERSONAL.equals(key) && !QwertyLearning.usesHistory(c, true))
@@ -121,7 +121,7 @@ final class InputOptions {
             if ("off".equals(string(c, QWERTY_JA, "suggest"))) return "QWERTYの日本語の補正がオフです";
             if (!bool(c, QWERTY_STRONG, true)) return "「日本語の補正を強化」がオフです";
         }
-        if (slide && bool(c, QWERTY_LITE, false)) return "補正の処理量が「軽量」のため使えません";
+        if (slide && bool(c, QWERTY_LITE, false)) return "補正の処理量が「超軽量」のため使えません";
         if (QWERTY_FIT.equals(key) && !bool(c, QWERTY_TOUCH, true)) return "「隣の文字も候補に出す」がオフです";
         if ((QWERTY_FIT.equals(key) || QWERTY_PERSONAL_GLIDE.equals(key)) && !QwertyLearning.usesHistory(c, false))
             return "補正の学習がオフです";

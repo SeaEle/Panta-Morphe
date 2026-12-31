@@ -26,7 +26,7 @@ python3 qwerty-tools/devicebench/bench.py \
 
 | モード | 主モデル | 追加推論 |
 |---|---|---|
-| lite | 内蔵 PQR1、軽量探索 | なし |
+| lite | 内蔵 PQR2、幅96（超軽量） | なし |
 | light | --lite で指定した PQR2、通常探索 | なし |
 | standard | 内蔵 PQR2、幅160 | なし |
 | full | 内蔵 PQR2、幅160 | 内蔵 PQR2、幅384 |

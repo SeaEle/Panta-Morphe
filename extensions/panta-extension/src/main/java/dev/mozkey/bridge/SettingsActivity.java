@@ -479,9 +479,9 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         Sheet d = new Sheet("内蔵モデルと辞書の出典");
         d.note("12キー用の辞書と候補選別モデルは約 "+Math.round((FlickKanaData.BYTES+FlickLatinData.BYTES+FlickRank.BYTES)/1000f)+" KB です。");
         d.note("地域表現の一部は国立国語研究所『方言談話資料』全10巻の文字資料から抽出し、ひらがなに正規化しました。地域による優先順位はありません。\nhttps://mmsrv.ninjal.ac.jp/hogendanwa_siryo/index.html\nCC BY 4.0 https://creativecommons.org/licenses/by/4.0/");
-        d.note("ローマ字補正モデルは標準 "+Math.round(RomanWeights.BYTES/1000f)+" KB、軽量 "+
-                Math.round(RomanLiteWeights.BYTES/1000f)+" KB、大型 "+
-                Math.round(RomanLargeWeights.BYTES/1000f)+" KB です。索引を含めた内蔵データは "+
+        d.note("ローマ字の補正モデルは超軽量 "+
+                Math.round(RomanLiteWeights.BYTES/1000f)+" KB、標準 "+Math.round(RomanWeights.BYTES/1000f)+" KB、フル（標準を含む） "+
+                Math.round((RomanWeights.BYTES+RomanLargeWeights.BYTES)/1000f)+" KB です。索引を含めた内蔵データは "+
                 Math.round(RomanNet.BUILT_IN_BYTES/1000f)+" KB で、上限は 1 GB です。");
         d.button("閉じる", d::dismissAnimated);
         d.show();

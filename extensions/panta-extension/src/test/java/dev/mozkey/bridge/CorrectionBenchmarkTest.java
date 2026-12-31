@@ -82,8 +82,8 @@ public class CorrectionBenchmarkTest {
             f.times[2]=time(61);
             a.showScores(q,f);
             assertEquals(before,p.getAll());
-            assertTrue(shows(root,"QWERTY のおすすめ　詳しく調べる"));
-            assertTrue(shows(root,"12キー のおすすめ　軽量"));
+            assertTrue(shows(root,"QWERTY のおすすめ　フル"));
+            assertTrue(shows(root,"12キー のおすすめ　超軽量"));
             press(root,"QWERTY に適用");
             assertEquals("on",p.getString(Settings.QWERTY_DEEP,""));
             assertFalse(p.getBoolean(Settings.QWERTY_LITE,true));
