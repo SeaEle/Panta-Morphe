@@ -1596,7 +1596,7 @@ public final class SegmentStrip {
     }
 
     /** "✓": fix the sentence as it is, without a new line. */
-    private static void onCommitTapped() {
+    static void onCommitTapped() {
         if (service == null) return;
         SoftCommit.qwertyKey(null, true);
         MozkeyBridge.trace("strip tap commit");

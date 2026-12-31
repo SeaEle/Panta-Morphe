@@ -735,6 +735,9 @@ public final class SoftCommit extends InputConnectionWrapper {
                 || (enter && Settings.ENTER_NEWLINE.equals(enterMode()));
             // Taken by every commit: left over, it would move the cursor (or delete) at a later one.
             int edge = MozkeyBridge.takeEdgeMove();
+            if (!enter && !space && !swipeEnter && edge == 0 && commitCursor < 0
+                    && newCursorPosition == 1 && "\n".contentEquals(text == null ? "" : text)
+                    && submitDirectEnter()) return true;
             QwertyInput.Result correction=null;
             String proof=null;
             if (text != null && newCursorPosition == 1 && edge == 0 && commitCursor < 0 &&
@@ -1181,6 +1184,7 @@ public final class SoftCommit extends InputConnectionWrapper {
             && isBracketPair("" + b.charAt(0) + a.charAt(0));
     }
 
+    private boolean directEnterDown;
     private boolean pairKeyDown;
     private static final int FAR = 1000;  // characters: over any field of WordOffer
 
@@ -1239,6 +1243,18 @@ public final class SoftCommit extends InputConnectionWrapper {
                     if (k == android.view.KeyEvent.KEYCODE_MOVE_END) WordOffer.captureMove(FAR);
                 }
                 return true;
+            }
+            if (e.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER
+                    && (e.getFlags() & android.view.KeyEvent.FLAG_SOFT_KEYBOARD) != 0) {
+                if (e.getAction() == android.view.KeyEvent.ACTION_UP && directEnterDown) {
+                    directEnterDown = false;
+                    return true;
+                }
+                if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                    if (e.getRepeatCount() > 0 && directEnterDown) return true;
+                    directEnterDown = e.hasNoModifiers() && submitDirectEnter();
+                    if (directEnterDown) return true;
+                }
             }
             if (e.getKeyCode() == android.view.KeyEvent.KEYCODE_DEL && e.hasNoModifiers()) {
                 if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && inEmptyPair()) {
@@ -1453,11 +1469,40 @@ public final class SoftCommit extends InputConnectionWrapper {
         return WordOffer.capturing() ? null : super.getSelectedText(flags);
     }
 
+    /**
+     * Only for direct InputConnection calls that bypass the engine's Enter marker.
+     * Use upstream's selected mode and the same submit path as the checkmark.
+     * Called with LOCK held. Native commits and EnterSwipe own their normal paths.
+     */
+    private boolean submitDirectEnter() {
+        if (current != this || native_ || start < 0 || written.isEmpty() || !canEnterSwipe()
+                || !MozkeyBridge.isBound() || InputMode.simple() || swipeEnterAt >= 0
+                || Settings.ENTER_NEWLINE.equals(enterMode())) return false;
+        android.inputmethodservice.InputMethodService ime = SegmentStrip.service();
+        if (ime == null) return false;
+        if (android.os.Looper.myLooper() == MAIN.getLooper()) {
+            SegmentStrip.onCommitTapped();
+        } else {
+            int version = eraseVersion;
+            LiveTyping.Ticket pending = new LiveTyping.Ticket(ime);
+            MAIN.post(() -> {
+                synchronized (LOCK) {
+                    if (version == eraseVersion && ime == SegmentStrip.service() && pending.current(ime))
+                        submitDirectEnter();
+                }
+            });
+        }
+        return true;
+    }
+
     @Override
     public boolean performEditorAction(int action) {
         if (WordOffer.capturing()) {
             WordOffer.captureEnter();
             return true;
+        }
+        synchronized (LOCK) {
+            if (submitDirectEnter()) return true;
         }
         return super.performEditorAction(action);
     }
