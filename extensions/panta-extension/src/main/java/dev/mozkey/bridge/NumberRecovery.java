@@ -224,8 +224,7 @@ final class NumberRecovery {
         static RomanRank load() {
             try {
                 String[] chunks=NumberRankWeights.chunks();
-                if(chunks.length!=1)return null;
-                RomanRank net=new RomanRank(java.util.Base64.getDecoder().decode(chunks[0]));
+                RomanRank net=new RomanRank(java.util.Base64.getDecoder().decode(String.join("", chunks)));
                 return net.inputs==DIMS?net:null;
             } catch(RuntimeException | LinkageError invalid) {return null;}
         }

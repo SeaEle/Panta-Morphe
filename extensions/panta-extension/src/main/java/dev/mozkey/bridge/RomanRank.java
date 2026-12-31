@@ -13,8 +13,7 @@ final class RomanRank {
         private static RomanRank load() {
             try {
                 String[] chunks=RomanRankWeights.chunks();
-                if (chunks.length!=1) return null;
-                return new RomanRank(java.util.Base64.getDecoder().decode(chunks[0]));
+                return new RomanRank(java.util.Base64.getDecoder().decode(String.join("", chunks)));
             } catch (RuntimeException | LinkageError invalid) { return null; }
         }
     }
@@ -24,8 +23,7 @@ final class RomanRank {
         private static RomanRank load() {
             try {
                 String[] chunks=RomanWideWeights.chunks();
-                if (chunks.length!=1) return null;
-                RomanRank model=new RomanRank(java.util.Base64.getDecoder().decode(chunks[0]));
+                RomanRank model=new RomanRank(java.util.Base64.getDecoder().decode(String.join("", chunks)));
                 return model.inputs==60 ? model : null;
             } catch (RuntimeException | LinkageError invalid) { return null; }
         }
@@ -36,8 +34,7 @@ final class RomanRank {
         private static RomanRank load() {
             try {
                 String[] chunks=RomanJointWeights.chunks();
-                if (chunks.length!=1) return null;
-                RomanRank model=new RomanRank(java.util.Base64.getDecoder().decode(chunks[0]));
+                RomanRank model=new RomanRank(java.util.Base64.getDecoder().decode(String.join("", chunks)));
                 return model.inputs==80 ? model : null;
             } catch (RuntimeException | LinkageError invalid) { return null; }
         }
@@ -48,8 +45,7 @@ final class RomanRank {
         private static RomanRank load() {
             try {
                 String[] chunks=RomanReserveWeights.chunks();
-                if (chunks.length!=1) return null;
-                RomanRank model=new RomanRank(java.util.Base64.getDecoder().decode(chunks[0]));
+                RomanRank model=new RomanRank(java.util.Base64.getDecoder().decode(String.join("", chunks)));
                 return model.inputs==ReserveInput.DIMS ? model : null;
             } catch (RuntimeException | LinkageError invalid) { return null; }
         }
@@ -59,7 +55,6 @@ final class RomanRank {
         static final RomanRank NET=load();
         private static RomanRank load() {
             try {
-                // The generator splits literals at 48000 base64 characters.
                 String encoded=String.join("",OmissionWeights.chunks());
                 byte[] data=java.util.Base64.getDecoder().decode(encoded);
                 if(data.length!=OmissionWeights.BYTES)return null;
@@ -74,8 +69,7 @@ final class RomanRank {
         private static RomanRank load() {
             try {
                 String[] chunks=RivalRankWeights.chunks();
-                if(chunks.length!=1)return null;
-                RomanRank net=new RomanRank(java.util.Base64.getDecoder().decode(chunks[0]));
+                RomanRank net=new RomanRank(java.util.Base64.getDecoder().decode(String.join("", chunks)));
                 return net.inputs==DriftPath.DIMS?net:null;
             } catch(RuntimeException | LinkageError invalid){return null;}
         }

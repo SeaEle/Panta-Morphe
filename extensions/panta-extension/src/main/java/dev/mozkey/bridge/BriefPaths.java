@@ -12,8 +12,7 @@ final class BriefPaths {
     private static BriefPaths load() {
         try {
             String[] parts=BriefData.chunks();
-            if(parts.length!=1)return null;
-            return new BriefPaths(java.util.Base64.getDecoder().decode(parts[0]));
+            return new BriefPaths(java.util.Base64.getDecoder().decode(String.join("", parts)));
         } catch (RuntimeException|LinkageError unavailable) {return null;}
     }
 
@@ -99,8 +98,7 @@ final class BriefPaths {
         static RomanRank load() {
             try {
                 String[] parts=BriefRankWeights.chunks();
-                if(parts.length!=1)return null;
-                RomanRank m=new RomanRank(java.util.Base64.getDecoder().decode(parts[0]));
+                RomanRank m=new RomanRank(java.util.Base64.getDecoder().decode(String.join("", parts)));
                 return m.inputs==BriefFeatures.DIMS?m:null;
             } catch(RuntimeException|LinkageError unavailable) {return null;}
         }

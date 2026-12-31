@@ -180,8 +180,7 @@ final class GlideAlternatives {
         static RomanRank load() {
             try {
                 String[] chunks=GlideRankWeights.chunks();
-                if(chunks.length!=1)return null;
-                RomanRank rank=new RomanRank(java.util.Base64.getDecoder().decode(chunks[0]));
+                RomanRank rank=new RomanRank(java.util.Base64.getDecoder().decode(String.join("", chunks)));
                 return rank.inputs==DIMS ? rank : null;
             } catch(RuntimeException | LinkageError invalid) {return null;}
         }
