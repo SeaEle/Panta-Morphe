@@ -9,6 +9,9 @@ if [[ ! -d "$runtime/test" ]]; then
   exit 1
 fi
 opts=(-Drobolectric.enabledSdks=34)
+if [[ -n "${MESH_REPLAY:-}" ]]; then
+  opts+=("-Dmesh.replay=$(realpath "$MESH_REPLAY")" "-Dmesh.samples=${MESH_SAMPLES:-200}")
+fi
 if [[ -n "${ROBOLECTRIC_SDK_DIR:-}" ]]; then
   opts+=(-Drobolectric.offline=true "-Drobolectric.dependency.dir=$ROBOLECTRIC_SDK_DIR")
 else

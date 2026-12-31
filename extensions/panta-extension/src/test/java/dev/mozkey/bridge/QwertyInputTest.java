@@ -1789,6 +1789,129 @@ public class QwertyInputTest {
         assertNull(t.suffix("houumonnai",7));
     }
 
+    // Optional reproducible replay of a dictionary split. These are simulated
+    // IME events and fixed segment boundaries. No device history is used.
+    @Test public void replayConvertedSentences() throws Exception {
+        String file=System.getProperty("mesh.replay");
+        java.util.List<String> pool=file==null
+            ? java.util.Arrays.asList("arigatou","hikoukigumo","sentakuki","natsumatsuri",
+                "aozoradensha","rekishikan","toshokan","sakuramochi","yukidaruma","sakurazaka")
+            : new java.util.ArrayList<>();
+        if(file!=null) {
+            for(String line:java.nio.file.Files.readAllLines(new File(file).toPath())) {
+                String keys=line.split("\t")[1].split(" ")[0];
+                if(keys.matches("[a-z]{7,14}"))pool.add(keys);
+            }
+            java.util.Collections.shuffle(pool,new java.util.Random(240731));
+        }
+        String[][] prefix={{"本日","ほんじつ"},{"会社","かいしゃ"},{"明日","あした"},
+                {"先週","せんしゅう"},{"図書館","としょかん"}};
+        String[] kinds={"clean","near","missing","extra","swap","two"};
+        RomajiDetector parser=new RomajiDetector();
+        mode(Settings.QWERTY_JA,"auto");
+        mode(Settings.QWERTY_LEARN,"off");
+        mode(Settings.QWERTY_DEEP,"on");
+        Field weights=field(QwertyInput.class,"large");
+        Object previous=weights.get(null);
+        try {
+            weights.set(null,new NeuralCorrection(RomanLargeWeights.NETWORK));
+            for(int k=0;k<kinds.length;k++) {
+                int count=0,hits=0,first=0,unsafe=0,wrongPrefix=0,offered=0;
+                java.util.Random rng=new java.util.Random(71043+k);
+                for(String clean:pool) {
+                    if(count>=Integer.getInteger("mesh.samples",150))break;
+                    String goal=parser.convertLenient(clean,true);
+                    if(!goal.matches("[ぁ-ゖ]{3,}")) continue;
+                    int at=1+rng.nextInt(clean.length()-2);
+                    StringBuilder raw=new StringBuilder(clean);
+                    if(k==1 || k==5) {
+                        for(int edit=0;edit<(k==1?1:2);edit++) {
+                            int pos=edit==0 ? at : (at+3) % clean.length();
+                            String board="qwertyuiop asdfghjkl zxcvbnm";
+                            int a=board.indexOf(clean.charAt(pos));
+                            int step=a==board.length()-1 || board.charAt(a+1)==' ' ? -1 :
+                                    a==0 || board.charAt(a-1)==' ' || rng.nextBoolean()?1:-1;
+                            raw.setCharAt(pos,board.charAt(a+step));
+                        }
+                    } else if(k==2)raw.deleteCharAt(at);
+                    else if(k==3)raw.insert(at,(char)('a'+rng.nextInt(26)));
+                    else if(k==4) {
+                        raw.setCharAt(at,clean.charAt(at+1)); raw.setCharAt(at+1,clean.charAt(at));
+                    }
+                    String bad=parser.convertLenient(raw.toString(),true);
+                    if(k!=0 && goal.equals(bad))continue;
+                    String[] left=prefix[count%prefix.length];
+                    String shown=left[0]+bad, target=left[0]+goal;
+                    connection();
+                    type(JAPANESE,shown);
+                    SoftCommit.qwertySegments(shown,left[1]+bad,java.util.Arrays.asList(
+                        new String[]{left[0],left[1],"0"},new String[]{bad,bad,"0"}),false);
+                    finishExtra();
+                    QwertyInput.Choice c=SoftCommit.qwertyChoice();
+                    if(c!=null) {
+                        offered++;
+                        boolean hit=false,broken=false;
+                        for(int idx=1;idx<c.size();idx++) {
+                            hit |= target.equals(c.at(idx));
+                            broken |= !c.at(idx).startsWith(left[0]);
+                        }
+                        if(hit) hits++;
+                        if(target.equals(c.replacement))first++;
+                        if(broken)wrongPrefix++;
+                    }
+                    SoftCommit.qwertyKey(null,true);
+                    ic.commitText(shown,1);
+                    if(!shown.equals(text()))unsafe++;
+                    count++;
+                }
+                if(file!=null) System.out.println("replay "+kinds[k]+" n="+count+" hit="+hits+
+                        " top="+first+" offered="+offered+" prefixLost="+wrongPrefix+" auto="+unsafe);
+                assertEquals(0,unsafe);
+                assertEquals(0,wrongPrefix);
+                if(file==null && k==1)assertTrue(hits>0);
+            }
+        } finally { weights.set(null,previous); }
+    }
+
+    @Test public void unmarkedConvertedNounKeepsItsSurfaceWhenChoosingACorrection() throws Exception {
+        mode(Settings.QWERTY_JA,"auto");
+        keyboard(true,false);
+        String shown="本日せんtくもんp",reading="ほんじつせんtくもんp";
+        java.util.List<String[]> parts=java.util.Arrays.asList(
+                new String[]{"本日","ほんじつ","0"},new String[]{"せんtくもんp","せんtくもんp","0"});
+        assertNull(JapaneseTail.convertedEnd(model,"昨日せんtくもんp",reading,"all",parts));
+        assertNull(JapaneseTail.convertedEnd(model,shown,"あしたせんtくもんp","all",parts));
+        parts.get(0)[2]="1";
+        assertNull(JapaneseTail.convertedEnd(model,shown,reading,"all",parts));
+        parts.get(0)[2]="0";
+        type(JAPANESE,shown);
+        SoftCommit.qwertySegments(shown,reading,parts,false);
+        finishExtra();
+        QwertyInput.Choice c=SoftCommit.qwertyChoice();
+        assertNotNull(c);
+        assertEquals("本日せんたくもの",c.replacement);
+        assertFalse(c.selected);
+        tapVisibleForm(c.label(1),c.replacement);
+        SoftCommit.qwertyKey(null,true);
+        assertTrue(ic.commitText(shown,1));
+        assertEquals("本日せんたくもの",text());
+    }
+
+    @Test public void oneFrequentWordCannotTeachALetterPairToOtherWords() throws Exception {
+        dictionarySession();
+        for(int i=0;i<6;i++)
+            local.update(PersonalLexicon.decision(JAPANESE,"みずたまねき","みずたまねこ",false));
+        assertNull(QwertyLearning.bias(ime));
+        local.update(PersonalLexicon.decision(JAPANESE,"あおいねき","あおいねこ",false));
+        float[] snapshot=QwertyLearning.bias(ime);
+        assertNotNull(snapshot);
+        for(int i=0;i<4;i++)
+            local.update(PersonalLexicon.decision(JAPANESE,"あおいねき","あおいねこ",false));
+        assertArrayEquals(snapshot,QwertyLearning.bias(ime),0f);
+        local.update(PersonalLexicon.decision(JAPANESE,"あおいねき","",false));
+        assertNull(QwertyLearning.bias(ime));
+    }
+
     @Test public void convertedTailUsesOnlyAnExactSegmentMapping() throws Exception {
         String shown="今日も洗tくもんp",source="きょうもせんtくもんp";
         java.util.List<String[]> pieces=java.util.Arrays.asList(

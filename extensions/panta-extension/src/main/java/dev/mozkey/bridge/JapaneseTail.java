@@ -129,6 +129,38 @@ final class JapaneseTail {
         return shown==display.length() && source==full.length() ? bound : -1;
     }
 
+    // A converted noun and its unfinished neighbour need not be separated
+    // by a particle. Trust only a complete, unpicked segment mapping. Never
+    // treat a kana count as an offset into the visible kanji string.
+    static JapaneseTail convertedEnd(QwertyCorrection model,String display,String full,
+                                     String dialect,List<String[]> parts) {
+        if(parts==null || parts.size()<2 || parts.size()>64 || display==null || full==null ||
+                full.length()<5 || full.length()>64 || display.length()>64) return null;
+        for(String[] p:parts) if(p==null || p.length<3 || !"0".equals(p[2])) return null;
+        String input=parts.get(parts.size()-1)[1];
+        if(input==null || input.isEmpty() || input.length()>28) return null;
+        int source=full.length()-input.length();
+        if(source<2) return null;
+        int visible=mapped(display,full,parts,source);
+        if(visible<1) return null;
+        char last=display.charAt(visible-1);
+        if(last<'一' || last>'鿿' || !japanese(display.substring(0,visible)) ||
+                !japanese(full.substring(0,source))) return null;
+        int kana=0;
+        for(int i=0;i<input.length();i++) {
+            char c=input.charAt(i), k=KeyErrors.narrow(c);
+            if(c>='ぁ' && c<='ゖ') kana++;
+            else if(!(k>='a' && k<='z') && !KeyErrors.digit(k) && c!='ー') return null;
+        }
+        // A recognised compound, a protected ending, a very short fragment
+        // or a final segment already converted to kanji is not a typo hint.
+        boolean keep=kana<2 || !display.endsWith(input) || !model.extraAllowed(input,null,dialect) ||
+                model.knownReading(full) || model.protectedForm(full) ||
+                !RegionalJapanese.OFF.equals(dialect) &&
+                (model.regional.exact(full) || DialectTail.exact(model,full));
+        return new JapaneseTail(model,display,full,visible,source,keep);
+    }
+
     static JapaneseTail locate(QwertyCorrection model,String display,String full,
                                String dialect,List<String[]> parts) {
         if(display==null || full==null || full.length()<5 || full.length()>64 ||

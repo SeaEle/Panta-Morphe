@@ -507,12 +507,22 @@ final class QwertyInput {
         String dialect=enhanced ? Settings.string(ime,Settings.QWERTY_DIALECT,RegionalJapanese.ALL) :
                 RegionalJapanese.OFF;
         TouchEvidence hints=touch.active() || useNet && !lite && touch.length>=5 ? touch : null;
-        Match base=honorific ? null : model.immediate(language,reading,enhanced,useNet,lite,dialect,hints);
-        Match m=QwertyLearning.personalize(ime,model,language,reading,base,false);
-        String query=reading;
+        JapaneseTail span=useNet ? JapaneseTail.locate(model,display,reading,dialect,pieces) : null;
+        if(useNet && converted && pieces!=null) {
+            JapaneseTail end=JapaneseTail.convertedEnd(model,display,reading,dialect,pieces);
+            // A particle can delimit a longer, partially converted word.
+            // Do not mistake a particle inside the open word for a better cut.
+            if(end!=null && (span==null || span.prefix.length()>end.prefix.length())) {
+                if(end.protect()) return;
+                tail=end;
+                hints=tail.hints(touch);
+            }
+        }
+        String query=tail==null ? reading : tail.reading;
+        Match base=honorific ? null : model.immediate(language,query,enhanced,useNet,lite,dialect,hints);
+        Match m=QwertyLearning.personalize(ime,model,language,query,base,false);
         JapaneseTail fallback=null;
-        if (useNet && m==base) {
-            JapaneseTail span=JapaneseTail.locate(model,display,reading,dialect,pieces);
+        if (useNet && m==base && tail==null) {
             if (span!=null && span.protect()) return;
             if (span!=null && span.routeFirst(m)) tail=span;
             else if (m==null && span!=null && !span.known) fallback=span;

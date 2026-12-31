@@ -237,7 +237,17 @@ final class PersonalLexicon {
             if (errors<0 || errors>3) continue;
             for (int i=0;i<key.length();i++) {
                 char x=key.charAt(i), y=target.charAt(i);
-                if (x!=y) substitutions[RomanNet.ALPHABET.indexOf(x)*26+y-'a']+=(long)sign*row.count;
+                if (x==y) continue;
+                // One letter-pair vote per distinct source spelling. Choosing
+                // the same word again may promote that word locally, but is
+                // not independent evidence for changing unrelated words.
+                boolean duplicate=false;
+                for(int j=0;j<i;j++) if(key.charAt(j)==x && target.charAt(j)==y) {
+                    duplicate=true;
+                    break;
+                }
+                if(!duplicate) substitutions[RomanNet.ALPHABET.indexOf(x)*26+y-'a']+=
+                        (long)sign*(KeyErrors.digit(x) ? row.count : 1);
             }
             dirty=true;
             return;
