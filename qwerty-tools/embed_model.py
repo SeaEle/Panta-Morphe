@@ -10,7 +10,7 @@ def validate(model):
     if not 8<=len(model)<=MAX_MODEL_BYTES: raise ValueError("built-in model size")
     if model[:4]==b'PQR1' and len(model)==40012: return
     label,width,depth=struct.unpack_from('<4sHH',model)
-    if label!=b'PQR2' or width not in (96,128,160,192,224,256,320,384) or depth!=9:
+    if label!=b'PQR2' or width not in (96,128,160,192,224,256,320,384,640,768) or depth!=9:
         raise ValueError("unsupported model")
     expected=8+39*(32+4)+width*(5*32+8)+(depth-1)*width*(3*width+8)+54*(width+8)
     if len(model)!=expected: raise ValueError("inconsistent model size")

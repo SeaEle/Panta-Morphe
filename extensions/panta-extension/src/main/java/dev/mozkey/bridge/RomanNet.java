@@ -21,7 +21,9 @@ final class RomanNet {
             BriefData.BYTES+BriefRankWeights.BYTES+OmissionWeights.BYTES+
             FlickKanaData.BYTES+FlickLatinData.BYTES+FlickRank.BYTES+RegionalExpansion.BYTES;
     static final String ALPHABET="abcdefghijklmnopqrstuvwxyz1234567890";
-    private static final int DEPTH=9, BEAM=20;
+    // Match the native shape limit. At width 768 the largest PQR2 payload
+    // is 14,377,268 bytes and the packed floats occupy 57,308,376 bytes.
+    private static final int DEPTH=9, BEAM=20, MAX_WIDTH=768;
     private final int width, depth, embed;
     final boolean lite;
     private final float[] embedding;
@@ -30,6 +32,9 @@ final class RomanNet {
     // Read-only model coefficients only. On Android with the optional
     // kernel we keep a single direct copy in place of the Java matrices.
     private volatile ByteBuffer blocks;
+
+    // Check after evaluation as a rejected JNI call switches to Java.
+    boolean usesArm64() { return blocks!=null; }
     private static final class Arm {
         static final boolean available=load();
         private static boolean load() {
@@ -53,7 +58,7 @@ final class RomanNet {
         width=lite ? 56 : a.getShort();
         depth=lite ? 4 : a.getShort();
         embed=lite ? 20 : 32;
-        if (!lite && (format!='2' || width<96 || width>384 || width%32!=0 || depth!=DEPTH))
+        if (!lite && (format!='2' || width<96 || width>MAX_WIDTH || width%32!=0 || depth!=DEPTH))
             throw new IllegalArgumentException("Unsupported architecture");
         int expected=a.position()+39*(embed+4)+width*(5*embed+8)+(depth-1)*width*(3*width+8)+OUTPUT*(width+8);
         if (bytes.length!=expected) throw new IllegalArgumentException("Model length");

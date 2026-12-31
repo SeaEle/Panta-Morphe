@@ -16,6 +16,7 @@ DEPTH=9
 MAX_MODEL=1_000_000_000
 TRAIN=None
 NEGATIVES=None
+SWAPS=0.
 
 class Residual(nn.Module):
     def __init__(self,width=160):
@@ -58,8 +59,39 @@ def encode(net):
     if len(data)>MAX_MODEL: raise ValueError('built-in model budget exceeded')
     return bytes(data)
 
-def prepare(words,negatives):
-    global TRAIN,NEGATIVES
+# Split old hidden units into two channels, preserving the teacher at step 0.
+# Input weights sum to the old value. Independent opposite perturbations
+# break gradient symmetry without changing the function on duplicated inputs.
+@torch.no_grad()
+def widen(net, teacher):
+    if net.width != 2 * teacher.width:
+        raise ValueError("the starting network must have half the target width")
+    def split_inputs(w):
+        delta = torch.randn_like(w) * (w.std() * .12)
+        return torch.cat([w * .5 + delta, w * .5 - delta], 1)
+    net.embed.load_state_dict(teacher.embed.state_dict())
+    for i, (dest, src) in enumerate(zip(net.layers, teacher.layers)):
+        w = src.weight if i == 0 else split_inputs(src.weight)
+        dest.weight.copy_(w.repeat(2, 1, 1))
+        old = teacher.norm[i].state_dict()
+        net.norm[i].load_state_dict({k: v.repeat(2) if v.ndim else v for k, v in old.items()})
+    net.readout.weight.copy_(split_inputs(teacher.readout.weight))
+    net.readout.bias.copy_(teacher.readout.bias)
+
+
+def swap_example(s, r):
+    # Mirror quick adjacent taps in either direction. Never transpose identical
+    # letters or generate an invalid label for a duplicated character.
+    choices = [i for i in range(len(s)-1) if s[i] != s[i+1]]
+    x, e, g = noisy(s, r, 0)
+    if choices:
+        i = r.choice(choices) + 1
+        x[i], x[i+1] = x[i+1], x[i]
+    return x, e, g
+
+def prepare(words,negatives,swaps=0.):
+    global TRAIN,NEGATIVES,SWAPS
+    SWAPS=swaps
     NEGATIVES=negatives
     torch.set_num_threads(1)
     TRAIN=[tuple(k) for _,k in split(Path(words))[0]]
@@ -100,7 +132,12 @@ def make_batch(job):
     data=np.full((3,count,32),-100,np.int8)
     data[0]=PAD
     for i in range(count):
-        t=hard_edits.sample(TRAIN,NEGATIVES,r,targeted) if NEGATIVES else targeted(r.choice(r.choice(TRAIN)),r)
+        if SWAPS and r.random()<SWAPS:
+            t=swap_example(r.choice(r.choice(TRAIN)),r)
+        elif NEGATIVES:
+            t=hard_edits.sample(TRAIN,NEGATIVES,r,targeted)
+        else:
+            t=targeted(r.choice(r.choice(TRAIN)),r)
         data[:,i,:len(t[0])]=t
     return data
 
@@ -145,6 +182,18 @@ def train(a):
         teacher.load_state_dict(state["net"])
         teacher.cuda().eval().requires_grad_(False)
         del state
+    if a.widen:
+        if teacher is None:
+            raise ValueError("widen requires a teacher checkpoint")
+        widen(net,teacher)
+        net.eval()
+        sample=torch.randint(0,PAD,(8,24),device="cuda")
+        with torch.no_grad(), torch.backends.cudnn.flags(enabled=True, allow_tf32=False):
+            torch.testing.assert_close(net(sample),teacher(sample),rtol=1e-3,atol=1e-3)
+    if not 0<=a.swaps<=1 or not 0<=a.mix<=1:
+        raise ValueError("invalid training proportions")
+    if a.mix==0:
+        teacher=None
     negatives=hard_edits.confusables([k for _,k in trainset]) if a.hard else None
     opt=torch.optim.AdamW(net.parameters(),lr=a.lr,weight_decay=.012,fused=True)
     validation=[b.cuda() for b in dataset(dev,6000,random.Random(SEED+100))]
@@ -169,7 +218,7 @@ def train(a):
         opt.load_state_dict(state['opt'])
         step=state['step']
         best=state['best']
-    with concurrent.futures.ProcessPoolExecutor(a.workers,initializer=prepare,initargs=(a.words,negatives)) as pool:
+    with concurrent.futures.ProcessPoolExecutor(a.workers,initializer=prepare,initargs=(a.words,negatives,a.swaps)) as pool:
         for batch in stream(pool,total-step,a.batch,a.seed+100000+step,3*a.workers):
             net.train()
             progress=step/total
@@ -217,7 +266,7 @@ def train(a):
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     for arg in ('words','output','scratch'): p.add_argument('--'+arg,type=Path,required=True)
-    p.add_argument('--width',type=int,choices=(96,128,160,192,224,256,320,384),default=160)
+    p.add_argument('--width',type=int,choices=(96,128,160,192,224,256,320,384,640,768),default=160)
     p.add_argument('--batch',type=int,default=1024)
     p.add_argument('--steps',type=int,default=256)
     p.add_argument('--epochs',type=int,default=120)
@@ -228,5 +277,7 @@ if __name__=='__main__':
     p.add_argument('--teacher',type=Path)
     p.add_argument('--teacher-hash')
     p.add_argument('--mix',type=float,default=.28)
+    p.add_argument('--widen',action='store_true')
+    p.add_argument('--swaps',type=float,default=0.)
     p.add_argument('--resume',action='store_true')
     train(p.parse_args())

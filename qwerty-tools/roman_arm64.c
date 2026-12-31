@@ -3,11 +3,17 @@
 // sums as RomanNet, no word strings, callbacks, files, persistent scratch or I/O.
 #include <jni.h>
 #include <arm_neon.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { EMBED=32, MAX_WIDTH=384, DEPTH=9, OUTPUT=54, MAX_STEPS=34 };
+enum { EMBED=32, MAX_WIDTH=768, DEPTH=9, OUTPUT=54, MAX_STEPS=34 };
+
+// The JNI count, element offsets and Java direct buffer size fit signed ints.
+#define WEIGHT_COUNT(w) ((5*EMBED+1)*(w)+(DEPTH-1)*(3*(w)+1)*(w)+((w)+1)*OUTPUT)
+_Static_assert(WEIGHT_COUNT((size_t)MAX_WIDTH)*sizeof(float)<=INT_MAX, "weights too large");
+_Static_assert(3u*(MAX_STEPS+4)*MAX_WIDTH*sizeof(float)<=INT_MAX, "scratch too large");
 
 static inline float32x4_t add4(float32x4_t v, const float *a, const float *b,
                                 const float *c, const float *d,
@@ -85,7 +91,7 @@ Java_dev_mozkey_bridge_RomanNet_inferArm64(JNIEnv *env, jclass cls, jobject bloc
     (void)cls;
     if(!blocks || !embedded || !result || n<2 || n>MAX_STEPS ||
        width<96 || width>MAX_WIDTH || width%32!=0) return JNI_FALSE;
-    int count=(5*EMBED+1)*width+(DEPTH-1)*(3*width+1)*width+(width+1)*OUTPUT;
+    int count=WEIGHT_COUNT(width);
     if((*env)->GetDirectBufferCapacity(env,blocks)!=(jlong)((size_t)count*sizeof(float)) ||
        (*env)->GetArrayLength(env,embedded)!=(n+4)*EMBED ||
        (*env)->GetArrayLength(env,result)!=n*OUTPUT ||
