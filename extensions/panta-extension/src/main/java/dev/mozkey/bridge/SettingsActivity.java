@@ -258,6 +258,12 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
                 list.addView(forget, lp);
             }
             if (correction) {
+                View fitRow=dataRow(TapCoach.TITLE,false,false,
+                        v->TutorialActivity.open(this,TutorialActivity.TAPS));
+                ((TextView)fitRow.getTag()).setText("使い方を開く・短い言葉を10個打って測定");
+                LinearLayout.LayoutParams fitParams=new LinearLayout.LayoutParams(-1,-2);
+                fitParams.setMargins(dp(16),dp(2),dp(16),0);
+                list.addView(fitRow,fitParams);
                 View learnRow=dataRow("補正の学習データを管理",false,true,v -> showCorrectionData());
                 TextView summary=(TextView)learnRow.getTag();
                 Runnable update=new Runnable() {
@@ -366,7 +372,7 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
     private void showCorrectionData() {
         Sheet d=new Sheet("補正の学習データ");
         d.note(QwertyLearning.summary(this));
-        d.note("QWERTYと12キーは確定した単語を共有します。打ち間違いの癖は配列別に扱います。ここで削除すると両方の補正学習が消えます。");
+        d.note("QWERTYと12キーは確定した単語を共有します。打ち間違いの癖は配列別に扱います。ここで削除すると両方の補正学習と、縦・横の指のずれの調整が消えます。");
         d.note("12キー用の辞書と候補選別モデルは約 "+Math.round((FlickKanaData.BYTES+FlickLatinData.BYTES+FlickRank.BYTES)/1000f)+" KB です。");
         d.note("地域表現の一部は国立国語研究所『方言談話資料』全10巻の文字資料から抽出し、ひらがなに正規化しました。地域による優先順位はありません。\nhttps://mmsrv.ninjal.ac.jp/hogendanwa_siryo/index.html\nCC BY 4.0 https://creativecommons.org/licenses/by/4.0/");
         d.note("ローマ字補正モデルは標準 "+Math.round(RomanWeights.BYTES/1000f)+" KB、軽量 "+
@@ -377,7 +383,7 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         d.note("個人学習の上限は一時領域を含めて 1 GB です。上限に近づくと新しい学習を止め、学習済みの語だけを使います。「学習」や「入力履歴から予測」をオフにすると、この機能も停止します。");
         d.button("すべて削除",() -> {
             d.dismissAnimated();
-            askDelete("補正で学習した単語と選択をすべて削除しますか？", () ->
+            askDelete("補正で学習した単語、選択、指のずれの調整をすべて削除しますか？", () ->
                 QwertyLearning.erase(this,() -> {
                     if (!isFinishing() && !isDestroyed()) for (Runnable r:refreshers) r.run();
                 }));

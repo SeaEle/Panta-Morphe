@@ -29,6 +29,17 @@ final class RimTaps {
         return KeyErrors.digit(c)?3:"aiueo".indexOf(c)>=0?1:"nywh".indexOf(c)>=0?2:0;
     }
 
+    // Fork only when a learned boundary supplies new evidence. The ordinary
+    // path keeps its three original observations and always has first refusal.
+    RimTaps copy() {
+        RimTaps other=new RimTaps();
+        other.size=size;other.span=span;other.classes=classes;
+        System.arraycopy(offset,0,other.offset,0,size);
+        System.arraycopy(hit,0,other.hit,0,size);
+        System.arraycopy(near,0,other.near,0,size);
+        return other;
+    }
+
     void tap(char primary,char neighbor) {
         if(RomanNet.ALPHABET.indexOf(primary)<0){clear();return;}
         classes=(classes<<2)|group(primary);

@@ -1901,6 +1901,204 @@ public class QwertyInputTest {
         assertNull(SoftCommit.qwertyChoice());
     }
 
+    private void saveFit(float dx,float dy)throws Exception{
+        java.util.concurrent.atomic.AtomicBoolean saved=new java.util.concurrent.atomic.AtomicBoolean();
+        mode(Settings.QWERTY_LEARN,"learn");
+        TapProfiles.save(ime,false,TapCalibrationTest.train(dx,dy),
+                QwertyLearning.generation(),saved::set);
+        flushed();ShadowLooper.idleMainLooper(30,java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertTrue(saved.get());
+        mode(Settings.QWERTY_LEARN,"read");
+    }
+
+    @Test public void lessonThroughKeyboardFrameThenFittedCandidateNeedsSelection()throws Exception{
+        keyboard(true,false,true);
+        mode(Settings.QWERTY_JA,"auto");
+        TapProfiles.invalidate();
+        TutorialActivity a=Robolectric.buildActivity(TutorialActivity.class).setup().get();
+        TapCoach coach=TapCoachTest.open(a);
+        try{
+            assertNull(TapProfiles.active(ime));
+            TapCoachTest.press(a.getWindow().getDecorView(),"測定を始める");
+            TapCoachTest.bind(a,ime);
+            for(String[] d:TapCalibration.DRILLS)
+                for(char c:d[1].toCharArray())rimKey(c,29);
+            TapCoachTest.tick();
+            assertFalse(Tutorial.active());
+            assertEquals("",text());
+            assertNull(TapProfiles.current(false));
+            TapCoachTest.press(a.getWindow().getDecorView(),"この調整を保存");
+            TapCoachTest.drain();
+            ime.info=normal();
+            assertTrue(TapProfiles.active(ime).shift('i',false)>=12);
+            for(boolean select:new boolean[]{false,true}){
+                connection();
+                for(char c:"yasumomasu".toCharArray())rimKey(c,c=='o'?6:19);
+                assertTrue(ic.setComposingText("やすもます",1));
+                QwertyInput.Choice choice=SoftCommit.qwertyChoice();
+                assertNotNull(choice);
+                assertFalse(choice.selected);
+                int at=1;
+                while(at<choice.size() && !"やすみます".equals(choice.at(at)))at++;
+                assertTrue(at<choice.size());
+                if(select)assertTrue(SoftCommit.qwertySelect(choice,at));
+                SoftCommit.qwertyKey(null,true);
+                ic.commitText("やすもます",1);
+                assertEquals(select?"やすみます":"やすもます",text());
+            }
+        }finally{
+            coach.dispose();a.finish();TapProfiles.invalidate();
+        }
+    }
+
+    @Test public void fittedMissRespectsUserControlsPrivateFieldsAndMismatch()throws Exception{
+        keyboard(true,false,true);
+        mode(Settings.QWERTY_JA,"auto");
+        try{
+            saveFit(.25f,-.22f);
+            assertNotNull(TapProfiles.active(ime));
+            for(String flag:new String[]{Settings.QWERTY_FIT,Settings.QWERTY_TOUCH,
+                    Settings.QWERTY_STRONG,"use_history_suggest"}){
+                Settings.prefs(ime).edit().putBoolean(flag,false).commit();
+                assertNull(TapProfiles.active(ime));
+                connection();
+                for(char c:"yasumomasu".toCharArray())rimKey(c,c=='o'?6:19);
+                ic.setComposingText("やすもます",1);
+                assertNull(SoftCommit.qwertyChoice());
+                Settings.prefs(ime).edit().remove(flag).commit();
+            }
+            ime.info.inputType|=InputType.TYPE_TEXT_VARIATION_PASSWORD;
+            assertNull(TapProfiles.active(ime));
+            ime.info=normal();ime.info.imeOptions=EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+            assertNull(TapProfiles.active(ime));ime.info=normal();
+            mode(Settings.QWERTY_LEARN,"off");assertNull(TapProfiles.active(ime));
+            mode(Settings.QWERTY_LEARN,"read");assertNotNull(TapProfiles.active(ime));
+            connection();
+            rimKey('a',19);rimKey('k',19);key(7*39+19,452+31);
+            ic.setComposingText("あk8",1);
+            QwertyInput.Choice c=SoftCommit.qwertyChoice();
+            assertNotNull(c);assertFalse(c.selected);
+            assertTrue("あき".equals(c.replacement) || "あき".equals(c.alternative));
+            SoftCommit.qwertyKey(null,true);ic.commitText("あk8",1);
+            assertEquals("あk8",text());
+            Settings.prefs(ime).edit().putBoolean(Settings.QWERTY_NUMBERS,false).commit();
+            connection();
+            rimKey('a',19);rimKey('k',19);key(7*39+19,452+31);
+            ic.setComposingText("あk8",1);
+            assertNull(SoftCommit.qwertyChoice());
+            saveFit(-.25f,.21f);
+            connection();
+            for(char k:"yasumomasu".toCharArray())rimKey(k,k=='o'?6:19);
+            ic.setComposingText("やすもます",1);
+            assertNull(SoftCommit.qwertyChoice());
+        }finally{TapProfiles.invalidate();}
+    }
+
+    /** Optional paired replay on held-out readings. Identical editor, mode and
+     * raw motion events. Only the fit differs. No text is emitted. */
+    @Test public void replayCalibratedTaps()throws Exception{
+        String file=System.getProperty("mesh.fitReplay");
+        if(file==null)return;
+        keyboard(true,false,true);
+        mode(Settings.QWERTY_JA,"auto");
+        mode(Settings.QWERTY_DEEP,"off");
+        RomajiDetector parser=new RomajiDetector();
+        java.util.List<String> pool=new java.util.ArrayList<>();
+        java.util.Set<String> drills=new java.util.HashSet<>();
+        for(String[] drill:TapCalibration.DRILLS)drills.add(drill[0]);
+        for(String[] drill:TapCalibration.MORE)drills.add(drill[0]);
+        for(String line:java.nio.file.Files.readAllLines(new File(file).toPath())){
+            String[] pair=line.split("\t");
+            if(pair.length<2 || drills.contains(pair[0]))continue;
+            String word=pair[1].split(" ")[0];
+            if(word.matches("[a-z]{8,14}"))pool.add(word);
+        }
+        java.util.Collections.shuffle(pool,new java.util.Random(Long.getLong("mesh.fitSeed",512779L)));
+        String rows=" qwertyuiop asdfghjkl zxcvbnm ";
+        int limit=Integer.getInteger("mesh.samples",100);
+        try{
+            for(String kind:new String[]{"clean","centre","right","left","two","digit","up"}){
+                boolean number=kind.equals("digit"),upper=kind.equals("up"),clean=kind.equals("clean");
+                boolean left=kind.equals("left");
+                int[] baseline=new int[limit];
+                String[] committed=new String[limit];
+                for(String who:new String[]{"off","opposite","fit"}){
+                    int dir=(left?-1:1)*(who.equals("opposite")?-1:1);
+                    saveFit(.24f*dir,-.21f*dir);
+                    Settings.prefs(ime).edit().putBoolean(Settings.QWERTY_FIT,!who.equals("off")).commit();
+                    int n=0,hit=0,top=0,offered=0,gain=0,loss=0,wrong=0,good=0,diff=0;
+                    for(String word:pool){
+                        if(n>=limit)break;
+                        String target=parser.convertLenient(word,true);
+                        if(!target.matches("[ぁ-ゖ]{3,}"))continue;
+                        StringBuilder raw=new StringBuilder(word);
+                        int need=clean?0:kind.equals("two")?2:1;
+                        for(int i=word.length()-2;i>=1 && need>0;i--){
+                            char original=word.charAt(i);
+                            int x=rows.indexOf(original);
+                            if(number){
+                                if("iueo".indexOf(original)<0)continue;
+                                raw.setCharAt(i,KeyErrors.NUMBERS.charAt(x-1));
+                            }else if(upper){
+                                if(x<=11)continue;
+                                raw.setCharAt(i,rows.charAt(x-(x<21?11:10)));
+                            }else{
+                                char next=rows.charAt(x+(left?-1:1));
+                                if(next==' ')continue;
+                                raw.setCharAt(i,next);
+                            }
+                            need--;i--;
+                        }
+                        if(need!=0)continue;
+                        String draft=parser.convertLenient(raw.toString(),true);
+                        if(!clean && draft.equals(target))continue;
+                        connection();
+                        for(int i=0;i<raw.length();i++){
+                            char k=raw.charAt(i);
+                            boolean error=k!=word.charAt(i);
+                            if(number && error){
+                                key(39*KeyErrors.NUMBERS.indexOf(k)+19,452+30+n%4);
+                            }else if(upper && error){
+                                int x=rows.indexOf(k);
+                                key(39*(x-(x<11?1:12))+19,(x<11?500:548)+38+n%4);
+                            }else{
+                                int offset=19;
+                                if(clean && i==word.length()-2)offset=5+n%3;
+                                if(error && !kind.equals("centre"))offset=left?33-n%3:5+n%3;
+                                rimKey(k,offset);
+                            }
+                        }
+                        ic.setComposingText(draft,1);finishExtra();
+                        QwertyInput.Choice c=SoftCommit.qwertyChoice();
+                        boolean found=false;
+                        if(c!=null){
+                            offered++;
+                            if(target.equals(c.replacement))top++;
+                            for(int j=1;j<c.size();j++)if(target.equals(c.at(j))){found=true;hit++;break;}
+                        }
+                        SoftCommit.qwertyKey(null,true);ic.commitText(draft,1);
+                        if(text().equals(target))good++;
+                        else if(!draft.equals(text()))wrong++;
+                        if(who.equals("off")){
+                            baseline[n]=found?1:0;committed[n]=text();
+                        }else{
+                            if(found && baseline[n]==0)gain++;
+                            if(!found && baseline[n]==1)loss++;
+                            if(!text().equals(committed[n]))diff++;
+                        }
+                        n++;
+                    }
+                    System.out.println("fitTest "+kind+" "+who+" n="+n+" hit="+hit+" first="+top+
+                            " offer="+offered+" gain="+gain+" lost="+loss+" correctCommit="+good+
+                            " wrongCommit="+wrong+" differentCommit="+diff);
+                    assertTrue(n>0);
+                    assertEquals(0,diff);
+                    if(clean)assertEquals(n,good);
+                }
+            }
+        }finally{TapProfiles.invalidate();}
+    }
+
     @Test public void replayBoundaryTaps() throws Exception {
         String file=System.getProperty("mesh.replay");
         if(file==null)return;

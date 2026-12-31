@@ -231,6 +231,9 @@ public class SettingsScreensTest {
         View root = a.getWindow().getDecorView();
         tap(root,"数字キーの押し間違い");
         assertFalse(Settings.bool(a,Settings.QWERTY_NUMBERS,true));
+        tap(root,"指のずれの調整を使う");
+        assertFalse(Settings.bool(a,Settings.QWERTY_FIT,true));
+        assertTrue(Settings.bool(a,Settings.QWERTY_TOUCH,true));
         tap(root,"打ち間違い補正の学習");
         tap(dialog(),"学習済みの語だけ使う");
         assertEquals("read",Settings.string(a,Settings.QWERTY_LEARN,"learn"));
@@ -239,7 +242,7 @@ public class SettingsScreensTest {
         assertEquals("off",Settings.string(a,Settings.QWERTY_LEARN,"learn"));
         tap(root,"補正の学習データを管理");
         tap(dialog(),"すべて削除");
-        assertTrue(shows(dialog(),"補正で学習した単語と選択をすべて削除しますか？"));
+        assertTrue(shows(dialog(),"補正で学習した単語、選択、指のずれの調整をすべて削除しますか？"));
         tap(dialog(),"キャンセル");
         assertEquals("off",Settings.string(a,Settings.QWERTY_LEARN,"learn"));
     }

@@ -98,6 +98,11 @@ public final class SoftCommit extends InputConnectionWrapper {
     }
 
     static void qwertyKey(QwertyCorrection.Language language,boolean separator,char primary,char edge,char rim) {
+        qwertyKey(language,separator,primary,edge,rim,(char)0);
+    }
+
+    static void qwertyKey(QwertyCorrection.Language language,boolean separator,char primary,char edge,
+                          char rim,char fitted) {
         if(language==QwertyCorrection.Language.JAPANESE && primary>='a' && primary<='z')
             LiveTyping.tap(SegmentStrip.service());
         else if(language!=null)LiveTyping.leave();
@@ -107,7 +112,7 @@ public final class SoftCommit extends InputConnectionWrapper {
             if (sc == null) return;
             boolean redraw = sc.qwerty.choice() != null;
             if (sc.inlineEditor || sc.native_ || (language == null && !separator)) sc.qwerty.clear();
-            else sc.qwerty.key(SegmentStrip.service(),language,separator,primary,edge,rim);
+            else sc.qwerty.key(SegmentStrip.service(),language,separator,primary,edge,rim,fitted);
             if (redraw && sc.qwerty.choice() == null) SegmentStrip.qwertyChanged();
         }
     }

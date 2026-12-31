@@ -12,6 +12,9 @@ opts=(-Drobolectric.enabledSdks=34)
 if [[ -n "${MESH_REPLAY:-}" ]]; then
   opts+=("-Dmesh.replay=$(realpath "$MESH_REPLAY")" "-Dmesh.samples=${MESH_SAMPLES:-200}")
 fi
+if [[ -n "${MESH_FIT_REPLAY:-}" ]]; then
+  opts+=("-Dmesh.fitReplay=$(realpath "$MESH_FIT_REPLAY")" "-Dmesh.samples=${MESH_SAMPLES:-300}" "-Dmesh.fitSeed=${MESH_FIT_SEED:-512779}")
+fi
 if [[ -n "${ROBOLECTRIC_SDK_DIR:-}" ]]; then
   opts+=(-Drobolectric.offline=true "-Drobolectric.dependency.dir=$ROBOLECTRIC_SDK_DIR")
 else

@@ -45,7 +45,8 @@ import java.util.Set;
  */
 public final class TutorialActivity extends Activity implements Tutorial.Listener, DataJobs.Watcher {
     static final String SCREEN = "screen";
-    static final int WELCOME = -1, FINISH = -2, HUB = -3;  // others: the lesson
+    static final int WELCOME = -1, FINISH = -2, HUB = -3, TAPS = -4;  // others: the lesson
+    private TapCoach coach;
 
     private static final String PREFS = "panta_tutorial";
     private static final String SEEN = "seen", RESUME = "resume", LESSONS_DONE = "done",
@@ -175,12 +176,14 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
     @Override
     protected void onPause() {
         resumed = false;
+        if(coach!=null)coach.pause();
         stop();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        if(coach!=null)coach.dispose();
         DataJobs.unwatch(this);
         super.onDestroy();
     }
@@ -189,7 +192,10 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
     @Override
     public void onWindowFocusChanged(boolean has) {
         super.onWindowFocusChanged(has);
-        if (!has) return;
+        if (!has) {
+            if(coach!=null)coach.focusLost();
+            return;
+        }
         if (screen == WELCOME && !DataJobs.busy(false)) main.postDelayed(() -> {
             if (resumed && screen == WELCOME && !DataJobs.busy(false)) fillWelcome();
         }, 300);
@@ -198,7 +204,7 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
 
     @Override
     public void onBackPressed() {
-        if (screen >= 0 && single) show(HUB);
+        if (screen==TAPS || screen >= 0 && single) show(HUB);
         else finish();
     }
 
@@ -281,6 +287,7 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
 
     /** Shows [s]: WELCOME, FINISH, HUB or a lesson. */
     void show(int s) {
+        if(coach!=null){coach.dispose();coach=null;}
         boolean lesson = s >= 0, was = screen >= 0;
         if (was && !lesson) {
             stop();
@@ -289,13 +296,16 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
         boolean same = s == screen && holder.getChildCount() > 0;
         screen = s;
         skip.setVisibility(lesson ? View.VISIBLE : View.GONE);
-        wave.setVisibility(s == HUB ? View.INVISIBLE : View.VISIBLE);
+        wave.setVisibility(s == HUB || s == TAPS ? View.INVISIBLE : View.VISIBLE);
         View v;
         if (lesson) {
             if (lessonPage == null) lessonPage = buildLesson();
             v = lessonPage;
         } else {
-            v = s == WELCOME ? buildWelcome() : s == FINISH ? buildFinish() : buildHub();
+            if(s==TAPS){
+                coach=new TapCoach(this,c,this,()->show(HUB));
+                v=coach;
+            }else v = s == WELCOME ? buildWelcome() : s == FINISH ? buildFinish() : buildHub();
             if (s == WELCOME) wave.set(0f, false);
             if (s == FINISH) wave.set(1f, true);
         }
@@ -650,6 +660,7 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
     /** The strip comes up over the app when a segment is picked: the field stays above it. */
     @Override
     public void onCovered(int px) {
+        if(coach!=null)return;
         int to = dp(12) + px;
         if (low == null || to == lowTo) return;
         lowTo = to;
@@ -908,6 +919,7 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
         l.addView(list, below(dp(20)));
         String word = practiceWord();
         if (word != null) l.addView(practiceCard(word), below(dp(12)));
+        addTapLesson(l);
         l.addView(text("設定の「使い方」から、いつでも受け直せます。", 14, c.onSurfaceVariant, false), below(dp(16)));
         return v;
     }
@@ -962,6 +974,12 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
 
     // ------------------------------------------------------------------ the list
 
+    private void addTapLesson(LinearLayout l) {
+        l.addView(text("自分に合わせる　・　任意",14,c.primary,true),below(dp(20)));
+        l.addView(TutorialViews.button(this,TapCoach.TITLE,soft,onSoft,
+                ()->show(TAPS)),below(dp(8)));
+    }
+
     private View buildHub() {
         int d = prefs.getInt(LESSONS_DONE, 0), n = Integer.bitCount(d), all = TutorialLesson.ALL.length;
         String go = n == 0 ? "はじめる" : n < all ? "続きから" : "もう一度はじめから";
@@ -978,6 +996,7 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
         // The last lesson alone ends here, not on the summary that asks this.
         String word = practiceWord();
         if (word != null) l.addView(practiceCard(word), below(dp(20)));
+        addTapLesson(l);
         l.addView(text("基本コース", 14, c.primary, true), below(dp(24)));
         for (int i = 0; i < all; i++) {
             final int at = i;

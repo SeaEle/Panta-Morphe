@@ -170,6 +170,7 @@ final class Settings {
     static final String QWERTY_EN = "strip.qwerty_en";
     static final String QWERTY_STRONG = "strip.qwerty_strong";
     static final String QWERTY_TOUCH = "strip.qwerty_touch";
+    static final String QWERTY_FIT = "strip.qwerty_fitted_taps";
     static final String QWERTY_NUMBERS = "strip.qwerty_number_row";
     static final String QWERTY_GLIDE_REVIEW = "strip.qwerty_glide_review";
     static final String QWERTY_PERSONAL_GLIDE = "strip.qwerty_personal_glide";
@@ -219,6 +220,9 @@ final class Settings {
         choice(correction, QWERTY_EN, "英語", QwertyCorrection.SUGGEST, modes, labels);
         bool(correction, QWERTY_TOUCH, "キーの境界付近のタップを考慮",
             "隣の文字も候補に含めます。タップの位置は保存しません", true);
+        bool(correction, QWERTY_FIT, "指のずれの調整を使う",
+            "「使い方」で測った傾向を、日本語の補正候補に反映します。調整前は標準のままです", true)
+            .dependsOn=QWERTY_TOUCH;
         bool(correction, QWERTY_NUMBERS, "数字キーの押し間違い",
             "単語に混ざった数字を近くの文字に直す候補を表示します。選んだときだけ反映します", true);
 
@@ -526,6 +530,7 @@ final class Settings {
     static void attach(Context ctx) {
         Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
         migrateEnter(prefs(app));
+        TapProfiles.warm(app);
         LiveTyping.resetSettings(app);
         if (listener != null) return;
         listener = (p, key) -> {

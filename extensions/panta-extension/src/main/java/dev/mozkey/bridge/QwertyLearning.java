@@ -110,6 +110,9 @@ final class QwertyLearning {
     }
 
     static long generation() { return epoch.get(); }
+    static void queueFit(Runnable job){worker.execute(job);}
+    static boolean canFit(Context ctx){return !erasing && access(ctx)==LEARN;}
+    static boolean canUseFit(Context ctx){return !erasing && access(ctx)!=OFF;}
 
     // Do not keep a reference to the user's index in a pending UI callback.
     // Switching settings off and on must not revive a result from the old drag.
@@ -267,8 +270,8 @@ final class QwertyLearning {
         Session session=current;
         if (session==null) return starting ? "学習データを読み込んでいます…" : "入力を始めると学習します";
         if (session.db.atCapacity()) return "保存上限または空き容量のため、学習済みの語だけを使っています";
-        String size=session.db.bytes()<1_000_000 ? (session.db.bytes()+999)/1000+" KB" :
-                session.db.bytes()/1_000_000+" MB";
+        long used=session.db.bytes()+TapProfiles.payloadBytes();
+        String size=used<1_000_000 ? (used+999)/1000+" KB" : used/1_000_000+" MB";
         return "単語 "+session.db.words()+" 件、補正の選択 "+session.db.choices()+" 件（"+size+" / 1 GB）";
     }
 
@@ -279,6 +282,7 @@ final class QwertyLearning {
         Context app=context.getApplicationContext();
         erasing=true;
         epoch.incrementAndGet();
+        TapProfiles.invalidate();
         invalidateGlides();
         SoftCommit.qwertyKey(null,false);
         Session old=current;
@@ -286,7 +290,7 @@ final class QwertyLearning {
         worker.execute(() -> {
             try {
                 if (old!=null) old.db.close();
-                WordDatabase.erase(app);
+                try { TapProfiles.erase(app); } finally { WordDatabase.erase(app); }
                 failed=false;
             } catch (Exception unavailable) { failed=true; }
             finally {

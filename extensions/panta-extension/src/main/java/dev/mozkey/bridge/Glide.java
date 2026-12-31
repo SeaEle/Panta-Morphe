@@ -145,9 +145,45 @@ final class Glide {
         private final FlickSlide slide = new FlickSlide(this);
         boolean tracing(){return slide.tracking();}
         private FlickBoard flick;
+        private int lesson; // target ID only, never keep a dismissed activity alive
+        private boolean swallowing;
+
+        // Route touches only while the optional lesson owns its exact target.
+        // Let the language switch and the keyboard picker keep working.
+        private boolean teaching(MotionEvent ev) {
+            int a=ev.getActionMasked();
+            if(a==MotionEvent.ACTION_DOWN){lesson=0;swallowing=false;}
+            if(!swallowing && a!=MotionEvent.ACTION_DOWN)return false;
+            TapCoach now=TapCoach.current(SegmentStrip.service());
+            boolean held=swallowing;
+            if(held && (now==null || lesson!=now.targetId())){
+                // Do not deliver the remainder of a cancelled gesture to the next editor.
+                lesson=0;
+                if(a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_CANCEL)swallowing=false;
+                return true;
+            }
+            if(now==null)return false;
+            if(a==MotionEvent.ACTION_DOWN || a==MotionEvent.ACTION_POINTER_DOWN){
+                if(!scanKeys() || !japanese() || !romaji() || !qwertyOrder()){
+                    now.layoutHelp();return held;
+                }
+                int i=ev.getActionIndex();
+                float x=ev.getX(i),y=ev.getY(i);
+                if(SegmentStrip.onStrip(x,y) || letterAt(x,y)==0 && !onNumberRow(x,y))return held;
+                int id=now.targetId();
+                if(now.down(ev,keys,getResources().getDisplayMetrics().density)){
+                    lesson=id;swallowing=true;return true;
+                }
+                return held;
+            }
+            now.finishContact(ev);
+            if(a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_CANCEL){lesson=0;swallowing=false;}
+            return true;
+        }
 
         @Override
         protected void onDetachedFromWindow() {
+            lesson=0;swallowing=false;
             erase.reset();
             slide.clear();
             flick=null;
@@ -162,6 +198,7 @@ final class Glide {
         protected void onWindowVisibilityChanged(int visibility) {
             super.onWindowVisibilityChanged(visibility);
             if (visibility != VISIBLE) {
+                lesson=0;swallowing=false;
                 if (erase != null) erase.stop();
                 if (slide != null) slide.clear();
                 flick=null;
@@ -182,6 +219,7 @@ final class Glide {
         @Override
         public boolean dispatchTouchEvent(MotionEvent ev) {
             if (injecting) return super.dispatchTouchEvent(ev);
+            if(teaching(ev))return true;
             GlassLayer.touch(ev);
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && !SegmentStrip.onStrip(ev.getX(), ev.getY())) {
                 SegmentStrip.invalidatePick();
@@ -1491,17 +1529,19 @@ final class Glide {
         classifyScannedKey(x,y);
     }
 
+    private static boolean qwertyOrder() {
+        RectF previous=null;
+        for(int i=0;i<KeyErrors.TOP.length();i++) {
+            RectF k=keys.get(KeyErrors.TOP.charAt(i));
+            if(k==null || previous!=null && k.centerX()<=previous.centerX())return false;
+            previous=k;
+        }
+        return true;
+    }
+
     private static void classifyScannedKey(float x,float y) {
         // Reject QWERTZ, AZERTY and other layouts with 26 letters.
-        RectF previous = null;
-        for (char c : "qwertyuiop".toCharArray()) {
-            RectF k = keys.get(c);
-            if (k == null || (previous != null && k.centerX() <= previous.centerX())) {
-                SoftCommit.qwertyKey(null, false);
-                return;
-            }
-            previous = k;
-        }
+        if(!qwertyOrder()){SoftCommit.qwertyKey(null,false);return;}
         if(alphabetKey!=null && alphabetKey.contains(x,y)){
             SoftCommit.qwertyAlphabetPage();
             return;
@@ -1529,7 +1569,17 @@ final class Glide {
         }
         char edge=edgeNeighbor(primary,x,y);
         char rim=lang==QwertyCorrection.Language.JAPANESE ? rimNeighbor(primary,x,y,edge) : 0;
-        SoftCommit.qwertyKey(lang,false,primary,edge,rim);
+        char fitted=0;
+        if(rim==0 && lang==QwertyCorrection.Language.JAPANESE){
+            InputMethodService ime=SegmentStrip.service();
+            TapCalibration.Profile profile=TapProfiles.active(ime);
+            if(profile!=null) {
+                RectF key=KeyErrors.digit(primary)?numberKeys.get(primary):keys.get(primary);
+                fitted=TapGeometry.neighbor(profile,keys,key,primary,x,y,
+                        frame.getResources().getDisplayMetrics().density,QwertyLearning.bias(ime));
+            }
+        }
+        SoftCommit.qwertyKey(lang,false,primary,edge,rim,fitted);
     }
 
     // Word-boundary classification only. EnterSwipe and SoftCommit own all Enter actions.

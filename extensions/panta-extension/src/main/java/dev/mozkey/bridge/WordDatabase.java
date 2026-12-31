@@ -73,7 +73,9 @@ final class WordDatabase implements AutoCloseable {
     }
 
     WordDatabase(File path,SecretKey master) throws Exception {
-        this(path,master,MAX_BYTES);
+        // The two small calibration files and their atomic replacements
+        // share the same overall 1 GB limit as the encrypted dictionary.
+        this(path,master,MAX_BYTES-64L*1024);
     }
 
     WordDatabase(File path,SecretKey master,long budget) throws Exception {
