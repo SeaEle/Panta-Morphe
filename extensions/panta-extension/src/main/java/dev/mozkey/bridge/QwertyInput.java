@@ -4,7 +4,6 @@ package dev.mozkey.bridge;
 import android.content.Context;
 import android.inputmethodservice.InputMethodService;
 import android.os.SystemClock;
-import android.text.InputType;
 import android.view.inputmethod.EditorInfo;
 import dev.mozkey.bridge.QwertyCorrection.Language;
 import dev.mozkey.bridge.meltype.DictionaryLoader;
@@ -290,20 +289,11 @@ final class QwertyInput {
     }
 
     static boolean safe(EditorInfo e) {
-        if (e == null || (e.inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT ||
-            (e.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0 ||
-            (e.inputType & (InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE)) != 0)
-            return false;
-        int variation = e.inputType & InputType.TYPE_MASK_VARIATION;
-        return variation == InputType.TYPE_TEXT_VARIATION_NORMAL ||
-            variation == InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE ||
-            variation == InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE;
+        return EditorPolicy.predictions(e);
     }
 
     static boolean available(InputMethodService ime) {
-        return ime != null && model != null && safe(ime.getCurrentInputEditorInfo()) &&
-            !InputMode.simple() && !SegmentStrip.isInlineEditorActive() &&
-            !Tutorial.active() && !WordOffer.capturing();
+        return model != null && EditorPolicy.interactive(ime) && safe(ime.getCurrentInputEditorInfo());
     }
 
     static QwertyCorrection predictor(InputMethodService ime) {

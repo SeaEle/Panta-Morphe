@@ -177,7 +177,7 @@ public class SettingsScreensTest {
     private void render(int w, int h, String name) throws Exception {
         SettingsActivity start = home();
         SettingsActivity c = open(start, "打ち間違い補正");
-        SettingsActivity[] pages = {start, c, open(start, "なぞり入力と削除"),
+        SettingsActivity[] pages = {start, c, open(start, "グライド入力と削除"),
                 open(c, "QWERTYの詳細"), open(c, "12キーの詳細")};
         android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(
                 w * pages.length, h, android.graphics.Bitmap.Config.ARGB_8888);
@@ -188,9 +188,9 @@ public class SettingsScreensTest {
                     View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
             v.layout(0, 0, w, h);
             String[][] labels = {
-                {"打ち間違い補正", "なぞり入力と削除", "日本語と英語、方言、学習と調整", "なぞり入力、スワイプで削除"},
+                {"打ち間違い補正", "グライド入力と削除", "日本語と英語、方言、学習と調整", "QWERTYと12キーの設定"},
                 {"QWERTYの詳細", "12キーの詳細", "待ち時間、指のずれ、補正の強さ", "フリック、補正、個別の学習"},
-                {"指の動きで候補を追加", "学習した語も候補に", "なぞり入力（試験版）"},
+                {"日本語のグライド入力", "指の動きで候補を追加", "学習した語も候補に", "12キー（試験版）", "グライド入力"},
                 {"隣の文字も候補に出す", "数字の押し間違い"},
                 {"フリックのずれを補う", "候補の順番を調整"}
             };
@@ -227,12 +227,12 @@ public class SettingsScreensTest {
     }
 
     @Test public void swipeChildrenAndLearningFollowTheirOwnParents() {
-        SettingsActivity a = open(home(), "なぞり入力と削除");
+        SettingsActivity a = open(home(), "グライド入力と削除");
         View root = a.getWindow().getDecorView();
-        pick(root, "日本語のスライド入力");
+        pick(root, "日本語のグライド入力");
         pick(dialog(), "オフ");
-        pick(root, "なぞり入力（試験版）");
-        View v = button(root, "なぞり入力（試験版）");
+        pick(root, "グライド入力");
+        View v = button(root, "グライド入力");
         assertTrue(v.createAccessibilityNodeInfo().isChecked());
         assertTrue(v.createAccessibilityNodeInfo().isCheckable());
         ViewGroup rows = (ViewGroup) v.getParent();
@@ -244,7 +244,7 @@ public class SettingsScreensTest {
         Settings.prefs(a).edit().putString(Settings.FLICK_LEARN, "off").apply();
         assertFalse(personal.isEnabled());
         assertTrue(shows(personal, "12キーの学習がオフです"));
-        pick(root, "なぞり入力（試験版）");
+        pick(root, "グライド入力");
         assertEquals(View.GONE, personal.getVisibility());
         assertFalse(v.createAccessibilityNodeInfo().isChecked());
     }
@@ -253,8 +253,8 @@ public class SettingsScreensTest {
         SettingsActivity a = home();
         View root = a.getWindow().getDecorView();
         assertFalse(shows(root, "日本語（ローマ字）"));
-        assertFalse(shows(root, "なぞり入力（試験版）"));
-        assertFalse(shows(root, "日本語のスライド入力"));
+        assertFalse(shows(root, "12キー（試験版）"));
+        assertFalse(shows(root, "日本語のグライド入力"));
         assertTrue(shows(root, "Mozc で候補を選び直す"));
         Settings.prefs(a).edit().putString(Settings.QWERTY_JA, "auto")
                 .putString(Settings.FLICK_JA, "off").putString(Settings.FLICK_DIALECT, "off")
@@ -270,7 +270,7 @@ public class SettingsScreensTest {
         View roman = open(c, "QWERTYの詳細").getWindow().getDecorView();
         assertNotNull(exactLabel(roman, "軽量"));
         open(c, "12キーの詳細");
-        View gestures = open(a, "なぞり入力と削除").getWindow().getDecorView();
+        View gestures = open(a, "グライド入力と削除").getWindow().getDecorView();
         assertTrue(shows(gestures, "短め"));
         assertTrue(shows(gestures, "補正の処理量が「軽量」"));
         assertFalse(button(gestures, "指の動きで候補を追加").isEnabled());
@@ -335,19 +335,19 @@ public class SettingsScreensTest {
         pick(root, "日本語の補正を強化");
         assertFalse(Settings.bool(a, Settings.QWERTY_STRONG, true));
         assertFalse(button(root, "前後の文字からミスを推定").isEnabled());
-        View gestures = open(home(), "なぞり入力と削除").getWindow().getDecorView();
-        pick(gestures, "日本語のスライド入力");
+        View gestures = open(home(), "グライド入力と削除").getWindow().getDecorView();
+        pick(gestures, "日本語のグライド入力");
         pick(dialog(), "オフ");
         assertEquals(View.GONE, button(gestures, "指の動きで候補を追加").getVisibility());
         assertFalse(Glide.glideEnabled(a, true));
-        pick(gestures, "日本語のスライド入力");
+        pick(gestures, "日本語のグライド入力");
         pick(dialog(), "オン");
         assertTrue(Glide.glideEnabled(a, false));
         assertEquals(View.VISIBLE, button(gestures, "指の動きで候補を追加").getVisibility());
     }
 
     @Test public void phraseDeleteCanBeAdjustedFromTheLiveSettingsScreen() {
-        SettingsActivity a = open(home(), "なぞり入力と削除");
+        SettingsActivity a = open(home(), "グライド入力と削除");
         View root = a.getWindow().getDecorView();
         assertTrue(Settings.on(Settings.prefs(a), Settings.SWIPE_DELETE));
         pick(root, "QWERTYのスワイプ距離");
@@ -388,12 +388,12 @@ public class SettingsScreensTest {
         pick(flick, "12キーの学習");
         pick(dialog(), "学習済みの語だけ使う");
         assertEquals("read", Settings.string(a, Settings.FLICK_LEARN, "follow"));
-        View gestures = open(home(), "なぞり入力と削除").getWindow().getDecorView();
+        View gestures = open(home(), "グライド入力と削除").getWindow().getDecorView();
         pick(gestures, "12キーのスワイプ距離");
         pick(dialog(), "長め");
         assertEquals("wide", Settings.string(a, Settings.FLICK_STEP, "normal"));
         assertFalse(Settings.on(Settings.prefs(a), Settings.FLICK_TRACE));
-        pick(gestures, "なぞり入力（試験版）");
+        pick(gestures, "グライド入力");
         assertTrue(Settings.on(Settings.prefs(a), Settings.FLICK_TRACE));
         pick(gestures, "12キーのスワイプ距離");
         pick(dialog(), "オフ");

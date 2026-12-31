@@ -28,9 +28,9 @@ final class LiveTyping {
     private static volatile long owner=-1;
 
     static boolean eligible(InputMethodService ime) {
-        return ime!=null && QwertyInput.safe(ime.getCurrentInputEditorInfo()) &&
-                !InputMode.simple() && !Tutorial.active() &&
-                !SegmentStrip.isInlineEditorActive() && !WordOffer.capturing();
+        // Stock correction requests and any personal evidence stay on the
+        // stricter path even when the editor accepts composition timing.
+        return EditorPolicy.interactive(ime) && QwertyInput.safe(ime.getCurrentInputEditorInfo());
     }
 
     static int millis(Context c) {
@@ -77,7 +77,7 @@ final class LiveTyping {
     /** Called before the key reaches the native engine. No key values are kept. */
     static void tap(InputMethodService ime) {
         invalidate();
-        if(!eligible(ime)){leave();return;}
+        if(!EditorPolicy.interactive(ime)){leave();return;}
         EditorInfo now=ime.getCurrentInputEditorInfo();
         if(now==null){leave();return;}
         if(now!=field.get() || owner!=session.get()){
@@ -106,7 +106,7 @@ final class LiveTyping {
         return adaptive ? Math.max(pause,Math.min(650,cadence*2)) : pause;
     }
     static boolean active(InputMethodService ime) {
-        return pause>0 && owner==session.get() && eligible(ime) && field.get()==ime.getCurrentInputEditorInfo();
+        return pause>0 && owner==session.get() && EditorPolicy.interactive(ime) && field.get()==ime.getCurrentInputEditorInfo();
     }
     static boolean protects(InputMethodService ime){return protect && active(ime);}
 

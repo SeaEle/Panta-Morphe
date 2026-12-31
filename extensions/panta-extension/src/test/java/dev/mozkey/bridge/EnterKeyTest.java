@@ -29,8 +29,8 @@ public class EnterKeyTest {
         final StringBuilder text = new StringBuilder();
         int s, e, cs = -1, ce = -1;
         int enterCount;
-        int actions;
-        @Override public boolean performEditorAction(int action) { actions++; return true; }
+        int actions, lastAction = -1;
+        @Override public boolean performEditorAction(int action) { actions++; lastAction = action; return true; }
         int lastEnterCursor = -1;
 
         FakeEditor(View v) {
@@ -320,6 +320,37 @@ public class EnterKeyTest {
             assertTrue(sc.performEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEND));
             assertEquals(2, app.actions);
             assertEquals(6, ime.pokes);
+        } finally {
+            service.set(null, previous);
+        }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(shadows = BoundEngine.class)
+    public void addressBarCommitsBeforeGoAndSearch() throws Exception {
+        DirectIme ime = org.robolectric.Robolectric.buildService(DirectIme.class).get();
+        java.lang.reflect.Field service = SegmentStrip.class.getDeclaredField("service");
+        service.setAccessible(true);
+        Object previous = service.get(null);
+        service.set(null, ime);
+        try {
+            SoftCommit.testEnterMode = Settings.ENTER_COMMIT;
+            ime.info.inputType = 0x280011;
+            for (int action : new int[] {android.view.inputmethod.EditorInfo.IME_ACTION_GO,
+                    android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH}) {
+                ime.info.imeOptions = 0x12000000 | action;
+                int sent = app.actions;
+                sc.setComposingText("今日", 1);
+                report(2 * (sent + 1));
+                assertTrue(sc.performEditorAction(action));
+                assertEquals(sent, app.actions);
+                assertTrue(sc.commitText("今日", 1)); // synthetic engine reply
+                assertTrue(sc.performEditorAction(action));
+                assertEquals(sent + 1, app.actions);
+                assertEquals(action, app.lastAction);
+                assertEquals(0, app.enterCount);
+            }
+            assertEquals("今日今日", app.text.toString());
         } finally {
             service.set(null, previous);
         }

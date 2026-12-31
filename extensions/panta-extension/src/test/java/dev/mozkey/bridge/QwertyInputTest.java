@@ -645,7 +645,7 @@ public class QwertyInputTest {
     private TextView traceButton(String word){
         TextView v=SettingsScreensTest.find(root,word);
         assertNotNull(word,v);
-        assertEquals("スライド候補を入力 "+word,v.getContentDescription().toString());
+        assertEquals("グライド入力の候補を選択 "+word,v.getContentDescription().toString());
         assertTrue(v.isShown());
         return v;
     }
@@ -2988,9 +2988,130 @@ public class QwertyInputTest {
         MotionEvent ev = MotionEvent.obtain(100,t,action,x,y,0);
         try { root.dispatchTouchEvent(ev); } finally { ev.recycle(); }
     }
+    // An address/search editor and a plain field that delegates completion
+    // to its host must not require either delete switch or a correction model.
+    private static EditorInfo searchBox() {
+        EditorInfo box=normal();
+        box.inputType=0x280011; // URI + NO_SUGGESTIONS, including a newer flag
+        box.imeOptions=0x12000002; // GO, NO_EXTRACT_UI, NO_FULLSCREEN
+        return box;
+    }
+
+    @Test public void gestureDoesNotRequirePredictionsOrEitherDeleteSwitch() throws Exception {
+        replayKeyboard();
+        Settings.prefs(ime).edit().putBoolean(Settings.SWIPE_DELETE,false)
+                .putBoolean(Settings.FLICK_DELETE,false).commit();
+        for(int type:new int[]{0x280011,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT,
+                InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_FILTER,
+                InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE}) {
+            ime.info=searchBox();
+            ime.info.inputType=type;
+            assertFalse(QwertyInput.available(ime));
+            assertFalse(LiveTyping.eligible(ime));
+            sendSlideEvent(MotionEvent.ACTION_DOWN,55,520,100);
+            assertTrue(LiveTyping.protects(ime));
+            Glide.beginTrack(55,520,100);
+            assertEquals(1,field(Glide.class,"state").getInt(null));
+            sendSlideEvent(MotionEvent.ACTION_MOVE,155,520,159);
+            assertEquals(2,field(Glide.class,"state").getInt(null));
+            assertFalse(LiveTyping.active(ime));
+            sendSlideEvent(MotionEvent.ACTION_CANCEL,155,520,200);
+            assertEquals("",received.toString());
+            assertNull(SoftCommit.qwertyChoice());
+        }
+        field(QwertyInput.class,"model").set(null,null);
+        queueSlip();finishSlip();
+        assertEquals("w",received.toString());
+    }
+
+    @Test public void addressBarDrawsPathOnlyWhenGboardTrailEnabled() throws Exception {
+        replayKeyboard();
+        ime.info=searchBox();
+        android.content.SharedPreferences prefs=host.createDeviceProtectedStorageContext()
+                .getSharedPreferences(host.getPackageName()+"_preferences",0);
+        final int[] paths={0};
+        android.graphics.Canvas canvas=new android.graphics.Canvas(){
+            @Override public void drawPath(android.graphics.Path path, android.graphics.Paint paint){
+                paths[0]++;
+                assertTrue("positive stroke",paint.getStrokeWidth()>0);
+                assertTrue("visible stroke",(paint.getColor()>>>24)>0);
+            }
+        };
+        Glide.Overlay overlay=(Glide.Overlay)field(Glide.class,"overlay").get(null);
+        try {
+            for(boolean visible:new boolean[]{false,true}){
+                prefs.edit().putBoolean("pref_gesture_preview_trail",visible).commit();
+                long t=android.os.SystemClock.uptimeMillis();
+                sendSlideEvent(MotionEvent.ACTION_DOWN,55,520,t);
+                Glide.beginTrack(55,520,t);
+                sendSlideEvent(MotionEvent.ACTION_MOVE,155,520,t+60);
+                try {
+                    assertEquals("tracking",2,field(Glide.class,"state").getInt(null));
+                    assertEquals("trail setting",visible,field(Glide.class,"trailOn").getBoolean(null));
+                    paths[0]=0;
+                    overlay.onDraw(canvas);
+                    assertEquals("paths drawn",visible?1:0,paths[0]);
+                } finally {
+                    sendSlideEvent(MotionEvent.ACTION_CANCEL,155,520,t+70);
+                }
+            }
+        } finally {
+            prefs.edit().remove("pref_gesture_preview_trail").commit();
+        }
+    }
+
+    @Test public void addressBarRespectsGlideOffAndRejectsChangedField() throws Exception {
+        replayKeyboard();
+        ime.info=searchBox();
+        mode(Settings.GLIDE_MODE,"off");
+        sendSlideEvent(MotionEvent.ACTION_DOWN,55,520,100);
+        Glide.beginTrack(55,520,100);
+        assertNull(field(Glide.class,"gesture").get(null));
+        sendSlideEvent(MotionEvent.ACTION_CANCEL,55,520,122);
+        mode(Settings.GLIDE_MODE,"on");
+        queueSlip();ime.info.fieldId++;finishSlip();
+        assertEquals("",received.toString());
+        queueSlip();ime.info.inputType=InputType.TYPE_CLASS_TEXT;finishSlip();
+        assertEquals("",received.toString());
+    }
+
+    @Test public void restrictedEditorsNeverStartTrackingOrTiming() throws Exception {
+        replayKeyboard();
+        mode(Settings.GLIDE_MODE,"on");
+        for(int variation:new int[]{InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+                InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+                0}){
+            ime.info=searchBox();
+            if(variation==0)ime.info.imeOptions|=EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+            else ime.info.inputType=InputType.TYPE_CLASS_TEXT|variation;
+            sendSlideEvent(MotionEvent.ACTION_DOWN,55,520,100);
+            Glide.beginTrack(55,520,100);
+            assertNull(field(Glide.class,"gesture").get(null));
+            assertFalse(LiveTyping.active(ime));
+            sendSlideEvent(MotionEvent.ACTION_CANCEL,55,520,122);
+        }
+    }
+
+    @Test public void twelveKeySearchUsesOnlyManualBuiltInChoices() throws Exception {
+        dictionarySession();
+        flickBoard(true);
+        ime.info=searchBox();
+        Settings.prefs(ime).edit().putBoolean(Settings.FLICK_TRACE,true)
+                .putBoolean(Settings.SWIPE_DELETE,false).putBoolean(Settings.FLICK_DELETE,false).commit();
+        assertNull(QwertyLearning.flickIndex(ime));
+        traceWord("ありがとう",MotionEvent.ACTION_UP);
+        assertEquals("",text());
+        assertTrue(traceButton("ありがとう").performClick());
+        assertEquals("ありがとう",text());
+        flushed();
+        assertEquals(0,local.db.words()+local.db.choices());
+    }
+
     private void startSlip() throws Exception {
         sendSlideEvent(MotionEvent.ACTION_DOWN,55,520,100);
-        Glide.beginTrack(ime,ime.info,'w',55,520,100);
+        Glide.beginTrack(55,520,100);
         sendSlideEvent(MotionEvent.ACTION_MOVE,81,520,170);
         assertEquals(2,field(Glide.class,"state").getInt(null));
     }
@@ -3085,7 +3206,7 @@ public class QwertyInputTest {
     @Test public void slowReleaseDriftStillRestoresTheHeldKey() throws Exception {
         replayKeyboard();
         sendSlideEvent(MotionEvent.ACTION_DOWN,55,520,100);
-        Glide.beginTrack(ime,ime.info,'w',55,520,100);
+        Glide.beginTrack(55,520,100);
         sendSlideEvent(MotionEvent.ACTION_MOVE,57,525,245);
         sendSlideEvent(MotionEvent.ACTION_MOVE,81,521,324);
         sendSlideEvent(MotionEvent.ACTION_UP,82,520,342);

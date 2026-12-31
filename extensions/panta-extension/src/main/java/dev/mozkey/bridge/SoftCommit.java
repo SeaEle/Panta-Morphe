@@ -1042,7 +1042,7 @@ public final class SoftCommit extends InputConnectionWrapper {
             android.inputmethodservice.InputMethodService ime=SegmentStrip.service();
             if(!erasable() || ime==null)return null;
             EditorInfo field=ime.getCurrentInputEditorInfo();
-            if(!PhraseSwipe.editable(field))return null;
+            if(!EditorPolicy.editable(field))return null;
             return new EraseSession(field,eraseVersion,start>=0?cursorNow():from(0),keypad);
         }
     }
@@ -1056,7 +1056,7 @@ public final class SoftCommit extends InputConnectionWrapper {
     boolean acceptsTrail(android.inputmethodservice.InputMethodService ime,EraseSession s){
         synchronized(LOCK){
             return s!=null && s.cursor!=UNKNOWN && start<0 && written.isEmpty() &&
-                    validErase(ime,s) && QwertyInput.available(ime) &&
+                    validErase(ime,s) && EditorPolicy.interactive(ime) &&
                     SegmentStrip.currentReading().isEmpty();
         }
     }
@@ -1071,7 +1071,7 @@ public final class SoftCommit extends InputConnectionWrapper {
     private boolean validErase(android.inputmethodservice.InputMethodService ime,EraseSession s) {
         if(ime==null || ime!=SegmentStrip.service() || s==null || s.closed || s.version!=eraseVersion ||
                 ime.getCurrentInputEditorInfo()!=s.field || s.field.fieldId!=s.fieldId || s.field.inputType!=s.inputType ||
-                !PhraseSwipe.editable(s.field) || !erasable() || ime.getCurrentInputConnection()!=this)return false;
+                !EditorPolicy.editable(s.field) || !erasable() || ime.getCurrentInputConnection()!=this)return false;
         int cursor=start>=0?cursorNow():from(0);
         return cursor==UNKNOWN || s.cursor==UNKNOWN || s.cursor==cursor;
     }

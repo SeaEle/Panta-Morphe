@@ -99,12 +99,15 @@ final class Glide {
         final InputMethodService ime;
         final EditorInfo field;
         final InputConnection connection;
+        final int fieldId, inputType;
         final char first;
         final RectF bounds;
 
         TouchTarget(InputMethodService ime, EditorInfo field, char first) {
             this.ime = ime;
             this.field = field;
+            this.fieldId = field.fieldId;
+            this.inputType = field.inputType;
             this.connection = ime.getCurrentInputConnection();
             this.first = first;
             this.bounds = new RectF(keys.get(first));
@@ -113,7 +116,8 @@ final class Glide {
         boolean current() {
             return this == gesture && keyboard != null && frame == keyboard && gboard == board
                     && keyboard.isShown() && ime == SegmentStrip.service()
-                    && field == ime.getCurrentInputEditorInfo() && QwertyInput.safe(field)
+                    && field == ime.getCurrentInputEditorInfo() && fieldId == field.fieldId
+                    && inputType == field.inputType && EditorPolicy.interactive(ime)
                     && connection != null && connection == ime.getCurrentInputConnection();
         }
     }
@@ -242,7 +246,7 @@ final class Glide {
             if (erase.route(ev)) return true;
             if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) SoftCommit.newTouch();
             int action = ev.getActionMasked();
-            scannedForCorrection = false;
+            scannedKeys = false;
             if(action==MotionEvent.ACTION_DOWN)flick=null;
             if(flick!=null){
                 if(action==MotionEvent.ACTION_UP){
@@ -278,7 +282,7 @@ final class Glide {
                                 slide.begin(key,ev);
                             }
                         } else if (action == MotionEvent.ACTION_DOWN && this == frame &&
-                                (scannedForCorrection || (PhraseSwipe.allowed(SegmentStrip.service()) && scanKeys(x,y))) &&
+                                scannedKeys &&
                                 deleteKeyRecognized && backspace.contains(x,y) &&
                                 erase.start(ev,keyWidth(),keyHeight())) {
                             state = IDLE;
@@ -437,8 +441,17 @@ final class Glide {
         }
     }
 
-    static void beginTrack(InputMethodService ime, EditorInfo field, char first, float x, float y, long t) {
-        gesture = new TouchTarget(ime, field, first);
+    // Called on DOWN once the native decoder is ready. This is also the
+    // boundary used by the host tests, which have no Android native decoder.
+    static void beginTrack(float x, float y, long t) {
+        // Docked only for now: floating keys can sit in a window of their own.
+        InputMethodService ime = SegmentStrip.service();
+        if (SegmentStrip.keyboardTop() < 0 || !EditorPolicy.interactive(ime)
+                || !glideEnabled(frame.getContext(), gboardPref(GBOARD_GLIDE))
+                || !japanese() || (!scannedKeys && !scanKeys()) || !romaji()) return;
+        char first = letterAt(x, y);
+        if (first == 0) return;
+        gesture = new TouchTarget(ime, ime.getCurrentInputEditorInfo(), first);
         if (gesture.connection == null) { gesture = null; return; }
         state = TRACK;
         downX = x;
@@ -457,16 +470,8 @@ final class Glide {
         switch (action) {
             case MotionEvent.ACTION_DOWN: {
                 state = IDLE;
-                // Docked only for now: floating keys can sit in a window of their own.
-                InputMethodService ime = SegmentStrip.service();
                 gesture = null;
-                EditorInfo field = ime == null ? null : ime.getCurrentInputEditorInfo();
-                if (handle == 0 || SegmentStrip.keyboardTop() < 0 || !QwertyInput.safe(field)
-                    || !glideEnabled(frame.getContext(), gboardPref(GBOARD_GLIDE))
-                    || !japanese() || (!scannedForCorrection && !scanKeys()) || !romaji()) return false;
-                char first = letterAt(x, y);
-                if (first == 0) return false;
-                beginTrack(ime, field, first, x, y, t);
+                if (handle != 0) beginTrack(x, y, t);
                 return false;
             }
             case MotionEvent.ACTION_MOVE:
@@ -663,7 +668,7 @@ final class Glide {
      * sentence's last character goes instead (a Backspace tap).
      */
     private static void checkBs(long t) {
-        if (!inBs || t < bsNextAt || bsBase == null) return;
+        if (!inBs || t < bsNextAt || bsBase == null || gesture == null || !gesture.current()) return;
         bsNextAt = t + BS_REPEAT_MS;
         if (bsBase.isEmpty()) {
             tapBackspace(1);
@@ -830,9 +835,12 @@ final class Glide {
         final String before = committed;
         final float[] packed = !waitLetter && seg.size() >= 2 ? pack(seg) : null;
         inBs = false;
-        final boolean logging = GlideLog.on();
+        // The base decoder is an input method. Evaluation, personal paths
+        // and rewriting a previous glide require a prediction-capable field.
+        final boolean predictions = QwertyInput.safe(target.field);
+        final boolean logging = predictions && GlideLog.on();
         final Context ctx = frame.getContext();
-        final boolean prompt = GlideLog.promptMode(ctx);
+        final boolean prompt = predictions && GlideLog.promptMode(ctx);
         final String label = prompt ? promptReading(ctx) : null;
         final boolean pairSecond = prompt && GlideLog.pairMode(ctx) && pairStep == 1;
         // The previous glide, when it is still the end of the sentence: this one may correct it.
@@ -845,7 +853,7 @@ final class Glide {
         final QwertyCorrection predictor = prompt || !before.isEmpty() || bsCount != 0
                 ? null : QwertyInput.predictor(ime);
         // Two-part prompts measure the joint reading whatever the setting says.
-        final boolean jointOn = Settings.bool(ctx, Settings.GLIDE_JOINT, false) || pairSecond;
+        final boolean jointOn = predictions && (Settings.bool(ctx, Settings.GLIDE_JOINT, false) || pairSecond);
         final String context = prompt ? (pairSecond && last != null ? last.ctx + last.typed : "")
             : SegmentStrip.currentReading();
         final String dialect=Settings.string(ctx,Settings.QWERTY_DIALECT,RegionalJapanese.ALL);
@@ -916,7 +924,7 @@ final class Glide {
                     if (joined != null) GlideLog.joint(last.id, id, last.ctx, last.typed, prev, pick, next);
                 }
                 String ctxAfter = (joined!=null ? last.ctx + prev : context);
-                if (packed != null && before.isEmpty() && (!next.isEmpty() || prompt)) lastGlide = new Last(ctxAfter, next, rows, id, target.field);
+                if (predictions && packed != null && before.isEmpty() && (!next.isEmpty() || prompt)) lastGlide = new Last(ctxAfter, next, rows, id, target.field);
                 if (prompt) {
                     // Nothing goes into the editor: the result shows, then the next prompt.
                     reset();
@@ -1468,7 +1476,7 @@ final class Glide {
         return n >= 10;
     }
 
-    private static boolean scannedForCorrection;
+    private static boolean scannedKeys;
     private static final List<RectF> separators = new ArrayList<>();
     private static final List<RectF> numberRow = new ArrayList<>();
     private static final Map<Character,RectF> numberKeys=new HashMap<>();
@@ -1518,20 +1526,22 @@ final class Glide {
     }
 
     private static void classifyKey(float x, float y) {
-        if ((!QwertyInput.available(SegmentStrip.service()) &&
-                !PhraseSwipe.allowed(SegmentStrip.service(),true)) || !scanKeys(x,y)) {
+        InputMethodService service=SegmentStrip.service();
+        // Find the layout once. Neither glide nor timing depends on the
+        // correction model being ready or either delete switch being on.
+        if (!EditorPolicy.interactive(service) || !scanKeys(x,y)) {
             LiveTyping.leave();
             if(frame!=null && frame.flick!=null)return;
             SoftCommit.qwertyKey(null, false);
             return;
         }
-        scannedForCorrection = true;
-        InputMethodService service=SegmentStrip.service();
-        if (service==null || !QwertyInput.safe(service.getCurrentInputEditorInfo())) {
-            // A search field may permit only the erase gesture. Do not feed
-            // letter contacts into prediction, calibration or diagnostics.
-            LiveTyping.leave();
+        scannedKeys = true;
+        if (!QwertyInput.available(service)) {
+            // Keep the pause before live conversion without forwarding a
+            // letter, position or calibration hint to the correction path.
             SoftCommit.qwertyKey(null, false);
+            if (qwertyOrder() && letterAt(x,y)!=0 && japanese() && romaji()) LiveTyping.tap(service);
+            else LiveTyping.leave();
             return;
         }
         classifyScannedKey(x,y);

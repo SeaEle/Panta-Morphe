@@ -265,7 +265,11 @@ public class SwipeDeleteTest {
             }
         }
         ime.info.packageName="com.android.chrome";
-        ime.info.imeOptions=EditorInfo.IME_ACTION_GO;
+        ime.info.inputType=0x280011;
+        ime.info.imeOptions=0x12000002;
+        connect("one two");
+        down();move(320);assertEquals("one ",text());
+        up(357);assertEquals("one two",text());
         twelve(false,"削除");
         connect("私は学校に行きました。");
         send(ACTION_DOWN,358,520);send(ACTION_MOVE,250,520);assertEquals("私は",text());

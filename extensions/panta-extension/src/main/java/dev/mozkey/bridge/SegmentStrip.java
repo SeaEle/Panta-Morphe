@@ -2606,7 +2606,7 @@ public final class SegmentStrip {
             for (String value:manualGlide) {
                 if (value==null || value.isEmpty()) continue;
                 TextView button=chip(ctx,value,pal[1],pal[2],pal[5]);
-                button.setContentDescription("スライド候補を入力 " + value);
+                button.setContentDescription("グライド入力の候補を選択 " + value);
                 button.setOnClickListener(view -> {
                     if (ticket!=pickId || pickGlide==null) return;
                     GlidePick pick=pickGlide;

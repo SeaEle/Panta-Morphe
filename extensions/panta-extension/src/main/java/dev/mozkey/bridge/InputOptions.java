@@ -11,7 +11,7 @@ final class InputOptions {
     private InputOptions() {}
 
     enum Page {
-        MAIN("日本語入力"), CORRECTION("打ち間違い補正"), GESTURES("なぞり入力と削除"),
+        MAIN("日本語入力"), CORRECTION("打ち間違い補正"), GESTURES("グライド入力と削除"),
         ROMAN("QWERTYの詳細"), FLICK("12キーの詳細");
 
         final String title;
@@ -39,7 +39,7 @@ final class InputOptions {
             Kind.CHOICE, "both", new String[]{"both", "qwerty", "flick", "off"},
             new String[]{"両方の配列", "QWERTYだけ", "12キーだけ", "オフ"});
     private static final Item SIZE = new Item(QWERTY_DEEP, "補正の処理量",
-            "「軽量」は負荷を抑え、スライド入力の追加候補も止めます。「標準」は小型モデルを使い、"
+            "「軽量」は負荷を抑え、グライド入力の追加候補も止めます。「標準」は小型モデルを使い、"
             + "「詳しく調べる」は大型モデルも使います。「端末に合わせる」ではメモリに応じて大型モデルを追加します。",
             Kind.CHOICE, "auto", new String[]{"auto", "lite", "off", "on"},
             new String[]{"端末に合わせる", "軽量", "標準", "詳しく調べる"});

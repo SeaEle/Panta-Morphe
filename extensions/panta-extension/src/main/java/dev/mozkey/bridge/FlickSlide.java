@@ -34,7 +34,7 @@ final class FlickSlide {
                 ev.getToolType(0)==MotionEvent.TOOL_TYPE_MOUSE)return;
         InputMethodService ime=SegmentStrip.service();
         if(ime==null || !Settings.bool(ime,Settings.FLICK_TRACE,false) ||
-                !QwertyInput.available(ime) || !frame.isShown())return;
+                !EditorPolicy.interactive(ime) || !frame.isShown())return;
         InputConnection ic=ime.getCurrentInputConnection();
         if(!(ic instanceof SoftCommit))return;
         connection=(SoftCommit)ic;

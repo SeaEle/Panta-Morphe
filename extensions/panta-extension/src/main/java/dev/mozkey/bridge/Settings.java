@@ -287,12 +287,12 @@ final class Settings {
         choice(word, WORD_REGISTER, "変換にない語を組み立てたとき", WORD_ASK,
             a(WORD_ASK, WORD_OFF), a("登録ボタンを出す", "何もしない"));
 
-        Section gestures = inputSection("なぞり入力と削除");
-        choice(gestures, GLIDE_MODE, "日本語のスライド入力",
+        Section gestures = inputSection("グライド入力と削除");
+        choice(gestures, GLIDE_MODE, "日本語のグライド入力",
                 "QWERTYでローマ字のキーをなぞって日本語を入力します。「Gboardの設定に従う」では、"
                 + "グライド入力のオン・オフに合わせます。", "follow",
                 a("follow", "on", "off"), a("Gboardの設定に従う", "オン", "オフ"));
-        bool(gestures, FLICK_TRACE, "なぞり入力（試験版）",
+        bool(gestures, FLICK_TRACE, "グライド入力",
                 "未確定の文字がないときに3つ以上の行をなぞり、候補をタップします。例「あ→ら→か→た→あ」で「ありがとう」。ABCにも対応します", false);
         bool(gestures, FLICK_TRACE_PERSONAL, "学習した語も候補に", pathNote, true);
         String[] steps = a("short", "normal", "wide");

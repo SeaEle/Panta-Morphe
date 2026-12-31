@@ -2,7 +2,6 @@
 package dev.mozkey.bridge;
 
 import android.inputmethodservice.InputMethodService;
-import android.text.InputType;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
@@ -30,32 +29,12 @@ final class PhraseSwipe {
 
     PhraseSwipe(Glide.Frame frame) { this.frame=frame; }
 
-    // Editing by an explicit gesture is separate from offering predictions.
-    // Search, URL and WebView fields often suppress suggestions or handle their own.
-    static boolean editable(EditorInfo info) {
-        if(info==null || (info.inputType & InputType.TYPE_MASK_CLASS)!=InputType.TYPE_CLASS_TEXT ||
-                (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)!=0)return false;
-        switch(info.inputType & InputType.TYPE_MASK_VARIATION) {
-            case InputType.TYPE_TEXT_VARIATION_NORMAL:
-            case InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE:
-            case InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE:
-            case InputType.TYPE_TEXT_VARIATION_URI:
-            case InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT:
-            case InputType.TYPE_TEXT_VARIATION_FILTER:
-            case InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT:
-                return true;
-            default:
-                return false;
-        }
-    }
-
     static boolean allowed(InputMethodService ime) {
         return allowed(ime,false);
     }
 
     static boolean allowed(InputMethodService ime,boolean keypad) {
-        return ime!=null && !InputMode.simple() && editable(ime.getCurrentInputEditorInfo())
-                && !SegmentStrip.isInlineEditorActive() && !WordOffer.capturing() && !Tutorial.active()
+        return EditorPolicy.interactive(ime)
                 && Settings.bool(ime,keypad?Settings.FLICK_DELETE:Settings.SWIPE_DELETE,true);
     }
 

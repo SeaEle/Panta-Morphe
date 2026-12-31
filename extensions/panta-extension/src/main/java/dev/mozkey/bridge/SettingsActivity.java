@@ -363,7 +363,7 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
     private void addInputLinks() {
         addSectionHeader("入力と補正");
         link(Page.CORRECTION, "日本語と英語、方言、学習と調整", true, false);
-        link(Page.GESTURES, "なぞり入力、スワイプで削除", false, true);
+        link(Page.GESTURES, "QWERTYと12キーの設定", false, true);
     }
 
     private void addInputPage() {
@@ -404,7 +404,7 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
                 options(true, true, Settings.SWIPE_STEP, Settings.FLICK_STEP);
                 addSectionHeader("QWERTY");
                 options(true, true, Settings.GLIDE_MODE, Settings.QWERTY_GLIDE_REVIEW, Settings.QWERTY_PERSONAL_GLIDE);
-                addSectionHeader("12キー");
+                addSectionHeader("12キー（試験版）");
                 options(true, true, Settings.FLICK_TRACE, Settings.FLICK_TRACE_PERSONAL);
                 break;
             default:
