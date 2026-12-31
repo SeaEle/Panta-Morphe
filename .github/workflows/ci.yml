@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -62,6 +63,7 @@ jobs:
           bash qwerty-tools/prepare-tests.sh
           bash gradlew -p qwerty-tools --max-workers=3 testBundle jar
           bash qwerty-tools/test-bundle.sh
+          python3 qwerty-tools/prepare_eval.py local-build/eval
 
       - name: Build .mpp and run tests
         env:
