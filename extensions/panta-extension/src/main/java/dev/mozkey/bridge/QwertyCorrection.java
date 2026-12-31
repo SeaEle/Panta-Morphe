@@ -625,8 +625,14 @@ final class QwertyCorrection {
                  NeuralCorrection helper,java.util.function.BooleanSupplier cancelled,
                  java.util.function.Consumer<Match> preview) {
         Match existing=ranked(typed,base,bias,dialect,lite,touch,helper,cancelled,preview);
-        if(lite || helper==null || touch==null || base!=null && base.confident)return existing;
+        if(touch==null || base!=null && base.confident)return existing;
+        // The spelling index is shared by all three tiers. A missing syllable
+        // needs no second network. Keep the two-chip limit in the smaller
+        // modes and abstain if all explanations cannot fit together.
+        boolean compact=lite || helper==null;
+        if(compact && existing!=null && (existing.confident || existing.alternative!=null))return existing;
         Match prompt=MissedKeys.fill(this,typed,existing,dialect,touch,cancelled);
+        if(compact)return prompt!=null && prompt.reserve!=null ? existing : prompt;
         if(RegionalJapanese.OFF.equals(dialect) || prompt!=null && (prompt.extra!=null || prompt.confident) ||
                 cancelled!=null && cancelled.getAsBoolean() || !extraAllowed(typed,null,dialect))return prompt;
         return regional.reserve(this,typed,touch,prompt,cancelled);

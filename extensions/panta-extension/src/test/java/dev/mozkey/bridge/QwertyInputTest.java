@@ -4951,6 +4951,38 @@ public class QwertyInputTest {
             finishJapanese("今日のか",enabled?"今日のちゃ":"今日のか");
         }
     }
+    @Test public void compactModesOfferAMissingSyllableOnlyOnExplicitSelection() throws Exception {
+        keyboard(true,false);
+        mode(Settings.QWERTY_JA,"auto");
+        mode(Settings.QWERTY_DEEP,"off");
+        mode(Settings.QWERTY_LEARN,"off");
+        for(boolean lite:new boolean[]{true,false}) {
+            Settings.prefs(ime).edit().putBoolean(Settings.QWERTY_LITE,lite).commit();
+            for(boolean pick:new boolean[]{false,true}) {
+                connection();
+                String shown=edgeTaps(true,"denbangou",".........");
+                finishExtra();
+                QwertyInput.Choice c=SoftCommit.qwertyChoice();
+                assertNotNull(c);
+                assertFalse(c.selected);
+                assertEquals("でんわばんごう",c.at(1));
+                assertTrue(c.size()<=3);
+                if(pick)tapVisibleForm(c.label(1),"でんわばんごう",320);
+                finishJapanese(shown,pick?"でんわばんごう":shown);
+            }
+            connection();
+            String shown=edgeTaps(true,"ohayouzaimasu",".............");
+            finishExtra();
+            QwertyInput.Choice c=SoftCommit.qwertyChoice();
+            assertNotNull(c);
+            assertFalse(c.selected);
+            assertEquals("おはございます",c.at(1));
+            assertEquals("おはようございます",c.at(2));
+            assertEquals(3,c.size());
+            finishJapanese(shown,shown);
+        }
+    }
+
     @Test public void twoMissingKeysRemainManualInFourthSlot() throws Exception {
         Field weights=field(QwertyInput.class,"large");
         Object prior=weights.get(null);
