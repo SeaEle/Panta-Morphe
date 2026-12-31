@@ -42,3 +42,25 @@ python qwerty-tools/distill_stages.py --words local-build/eval/words.tsv \
 ```
 
 中断した場合は作業ディレクトリの `last.pt` があることを確認し、同じ引数に `--resume` を加える。出力先の `events.jsonl` は設定と集計、`romaji-v2.bin` は生徒の量子化済み重み。重みの比較には [JVM](compare_generation.py) と [実機](devicebench/README.md) の同じ合成例を使用する。
+
+## 端末用の重みだけを交換して比較する
+
+以下のスクリプトはフォーク用。ビルド済みの拡張 JAR と別の、新しいファイルに出力する。Kotlin パッチ、Java の検索ロジック、辞書、順位付け、しきい値、端末設定には触れない。各スロットで PQR2 の型・幅・深さ・サイズを確認し、更新したクラス以外が同一であることを検査する。ビルドには JDK 21 と Python 3.11 以上を使う。
+
+```bash
+(cd qwerty-tools && python3 -m unittest test_candidate_jar test_paired_students)
+base=local-build/stats
+for name in kd control; do
+  python3 qwerty-tools/candidate_jar.py "$base/$name.jar" \
+    --ultra "$base/${name}96/romaji-v2.bin" \
+    --standard "$base/${name}160/romaji-v2.bin" \
+    --helper "$base/${name}384/romaji-v2.bin"
+  python3 qwerty-tools/compare_generation.py local-build/eval "$base/${name}-report" \
+    --jar "$base/$name.jar" --workers 2
+done
+python3 qwerty-tools/compare_generation.py local-build/eval "$base/current-report" --workers 2
+python3 qwerty-tools/paired_students.py local-build/eval "$base/current-report" \
+  "$base/control-report" "$base/kd-report" "$base/paired"
+```
+
+3回とも同じコミットのツールと同じ評価データを使う。`paired/comparison.csv` で `distilled-` は現行と蒸留、`control-` は現行と対照、`paired-` は対照と蒸留を同じ処理量で比較する。`gain2` と `loss2` は上位2候補に入った件数の増減を別に数える。`delta2_pp` は差をポイントで示し、`se2_pp` は元の読みが同じ誤りをまとめて計算した標準誤差。正しい入力を守る指標も別に記録する。同じ入力を何度も使って条件を選んだ場合、結果は探索的な比較として扱う。

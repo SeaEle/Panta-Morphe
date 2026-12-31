@@ -102,7 +102,7 @@ def score(mode, binary, out, runners, fingerprint, count):
     return data
 
 
-def report(output, rows, scores):
+def report(output, rows, scores, references=None):
     # Use exactly the same typo denominator as blind-v3. clean-taps is a
     # separate composition check, even if the composer disagrees with a word.
     cases = defaultdict(list)
@@ -118,6 +118,8 @@ def report(output, rows, scores):
         print(header)
         for name, data in scores.items():
             reference = {"new-lite": "lite", "new-full": "full", "full": "standard"}.get(name, name)
+            if references is not None:
+                reference = references[name]
             base = scores[reference]
             for group, indices in cases.items():
                 if any((base[i] ^ data[i]) & 1 for i in indices):
