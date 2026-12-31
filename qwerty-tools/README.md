@@ -2,6 +2,22 @@
 
 基点は [Panta-Morphe v1.12.1](https://github.com/nanbeimerco/Panta-Morphe/tree/v1.12.1) です。拡張のソースと合成試験は [panta-extension](../extensions/panta-extension/src) にあります。以下のコマンドはリポジトリのルートから実行します。
 
+## QWERTYだけの提案版を検証する
+
+提案版にはフォークの方言モジュールや個人辞書は含まれず、モデルの読み込みとデータが別クラスに分かれています。[review_eval.py](review_eval.py) で評価用の呼び出しを合わせます。入力の作り方、判定条件、モデル本体はそのままです。実験データの準備には JDK 21 と Python 3.11 以上を使います。先に提案版の作業ツリーで `bash gradlew -p qwerty-tools testBundle jar` を実行してください。
+
+```sh
+# このフォークのルートで実行。REVIEW はビルド済みの提案版のパス
+out=local-build/review-check
+python3 qwerty-tools/test_review_eval.py
+python3 qwerty-tools/review_eval.py "$REVIEW" "$out"
+dictionary="$REVIEW/patches/src/main/resources/panta/meltype/meltype_dict.zip"
+python3 "$out/qwerty-tools/prepare_eval.py" "$out/inputs" --schedules-only --dict "$dictionary" --jar "$out/core.jar"
+python3 "$out/qwerty-tools/compare_generation.py" "$out/inputs" "$out/results" --workers 2 --dict "$dictionary" --jar "$out/core.jar"
+```
+
+空の出力先を使います。結果は `results/comparison.csv` にまとまります。`blind/errors` と `held/errors` の `top2 / need` が上位2候補内の正解率です。`wrongOnError` は誤入力に対する誤った高確信判定、`changedExact` は元の読みを守る試験での誤った高確信判定です。いずれも実際の確定回数とは異なります。実機では [測定手順](devicebench/README.md) のスクリプトと JAR に、それぞれ `"$out/bench/bench.py"` と `"$out/core.jar"` を使い、`--modes lite,standard,full --rounds 2` を指定します。
+
 ## キーボードの試験
 
 Linux または WSL で JDK 21、Android SDK 36、Python 3.11 以降を用意し、`ANDROID_HOME` を Android SDK のディレクトリに設定します。SDK のコマンドラインツール、curl、unzip、sha256sum を使用します。初回は依存ライブラリを取得します。

@@ -33,6 +33,8 @@ def main():
     p.add_argument("output",type=Path)
     p.add_argument("--jar",type=Path,default=ROOT/'core.jar' if (ROOT/'core.jar').exists() else DEFAULT_JAR)
     p.add_argument("--dict",type=Path,default=ROOT/'meltype_dict.zip' if (ROOT/'meltype_dict.zip').exists() else DEFAULT_WORDS)
+    p.add_argument("--schedules-only",action="store_true",
+                   help="Build and checksum the dictionary split and inputs without running a candidate engine.")
     args=p.parse_args()
     dest=args.output.resolve()
     if dest.exists() and any(dest.iterdir()):p.error('use a new output folder')
@@ -43,6 +45,8 @@ def main():
     classes=['TrainingWords','RankDataset','BlindEval','AdaptiveBenchmark','JapaneseBenchmark','NeuralBenchmark',
              'RegionalBenchmark','RegionalCoverage','TouchBenchmark','MixedTapBenchmark',
              'SentenceBenchmark','SentenceEdges','TraceBenchmark','EnglishBenchmark','SafetyBenchmark']
+    if args.schedules_only:
+        classes=['TrainingWords']
     subprocess.run([jdk('javac'),'-J-XX:ActiveProcessorCount=2','--release','11','-encoding','UTF-8',
                     '-cp',str(args.jar),'-d',str(test),*[str(ROOT/(f+'.java')) for f in classes]],check=True)
     cp=str(test)+os.pathsep+str(args.jar.resolve())
@@ -74,6 +78,7 @@ def main():
         (dest/key).write_bytes(data)
     subprocess.run([sys.executable,str(ROOT/'freeze_eval.py'),str(dest/'test.tsv'),str(dest/'blind-v3.tsv')],check=True)
     check('blind-v3.tsv',(dest/'blind-v3.tsv').read_bytes())
+    if args.schedules_only: return
     # Smoke checks intentionally use development data only.
     smoke=run('NeuralBenchmark',dest/'dev.tsv',props=('-Dstaged=true','-Dsamples=25'))
     if len(smoke.splitlines())!=8:raise AssertionError("Unexpected smoke results")
