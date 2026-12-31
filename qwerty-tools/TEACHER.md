@@ -1,0 +1,44 @@
+# ローマ字補正の教師と段階的蒸留
+
+Android 用の推論コードから独立した実験。合成打鍵で、前後の打鍵・配列・辞書から置換と抜けを推定する。大きいモデルの重み、PyTorch、訓練データは配布アプリや本家への提案に含めない。端末の入力や個人辞書は使わない。
+
+## 評価設計
+
+- [辞書から作った読み](README.md) を誤り生成前に訓練139,704、開発7,803、テスト7,719に分割。ハッシュが違うデータは拒否する。近接打鍵・数字・抜け・転置・複合的な誤りを生成し、紛らわしい実在語は正例としても学習する。
+- [教師](train_teacher.py) は幅768の PQR2 を固定し、18層、幅1,536の双方向 Transformer で誤りのスコアを補う。526,711,116パラメータ。学習前の差分をゼロにし、同じ精度と入力で元モデルの予測に一致することを検査する。学習した行列は BF16、固定部分と1次元の係数は FP32 で保存する。
+- [蒸留](distill_stages.py) は教師 → 幅768 → 幅384 → 幅160 → 幅96。各段階で既存の重みから始める。2つの出力を別々に温度1.7で平滑化し、正解に対する損失に教師との KL ダイバージェンスを混ぜる。最後の4分の1で教師の割合を半減させる。幅768は中間段階。端末では超軽量が96、標準が160、フルが160と384を使う。
+- 各段階で同じ出発点・合成例・学習率の対照を用意する。対照は正解だけを学習する。保存の判断には共通の開発例6,000件だけを使う。生徒は正しい綴りの維持数が初期値より6件以上悪化した時点を除いて損失の最小値を選ぶ。重みを選んだ後に8ビット量子化し、固定した別の評価例で実際の候補検索を比較する。生徒を作っただけでは採用しない。
+
+## 実行
+
+Python 3.11 以上、PyTorch 2.9、NumPy、psutil、BF16 対応 CUDA GPU を想定。CPU で小型の検査もできる。
+
+```sh
+(cd qwerty-tools && python -m unittest test_generation test_teacher)
+python qwerty-tools/prepare_eval.py local-build/eval
+python qwerty-tools/train_teacher.py --words local-build/eval/words.tsv \
+  --base "$CNN768" --base-sha "$CNN768_SHA" --batch 160 --steps 12000 \
+  --work local-build/teacher --output local-build/stats/teacher
+```
+
+量子化前の信頼できるチェックポイントを別途用意する。製品用の量子化ファイルから元の浮動小数点の値は復元できない。[前世代の手順](GENERATION.md) で再学習した場合は自分で得たファイルの SHA-256 を指定する。ハードウェアやソフトウェアによって結果が変わり得る。
+
+| 幅 | 実験の初期重みの SHA-256 |
+|---|---|
+| 768 | `3504dd1f9d68317ea331574439338edccf59badcf4197b92213f6d07859f6cbc` |
+| 384 | `efcb2fb2007d37122d1e6028a9b39d5635f68b0e377d06ad28d83280f6c9eedc` |
+| 160 | `3d97db61c02a4fc5a6ac513774e41d550662157f82d5782f45eb8fc44c60ed93` |
+| 96 | `b4c07cf1e298af98138a668ff1a3ffc80671e7cc5e49dfe2edd92177451301d9` |
+
+次の例は最初の蒸留と対照。以降は `--base` を各幅の初期重み、`--teacher` を直前の蒸留の `best.pt` に替え、実行ごとに別のディレクトリを使う。親のハッシュは保存後に照合する。
+
+```sh
+python qwerty-tools/distill_stages.py --words local-build/eval/words.tsv \
+  --base "$CNN768" --base-sha "$CNN768_SHA" --teacher local-build/teacher/best.pt \
+  --teacher-sha "$TEACHER_SHA" --work local-build/kd768 --output local-build/stats/kd768
+python qwerty-tools/distill_stages.py --words local-build/eval/words.tsv \
+  --base "$CNN768" --base-sha "$CNN768_SHA" --mix 0 \
+  --work local-build/control768 --output local-build/stats/control768
+```
+
+中断した場合は作業ディレクトリの `last.pt` があることを確認し、同じ引数に `--resume` を加える。出力先の `events.jsonl` は設定と集計、`romaji-v2.bin` は生徒の量子化済み重み。重みの比較には [JVM](compare_generation.py) と [実機](devicebench/README.md) の同じ合成例を使用する。

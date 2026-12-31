@@ -164,7 +164,7 @@ bash gradlew :patches:buildAndroid --no-daemon
 
 ## モデルの開発
 
-[新軽量・次世代フルの学習と比較](GENERATION.md) と [Android 実機での測定手順](devicebench/README.md) も参照してください。これらの比較では、既存のキーボードに試作モデルを上書きしません。
+[オフラインの教師と段階的蒸留](TEACHER.md)、[新軽量・次世代フルの学習と比較](GENERATION.md) と [Android 実機での測定手順](devicebench/README.md) も参照してください。これらの比較では、既存のキーボードに試作モデルを上書きしません。
 
 通常のビルドにはソースに同梱した量子化済みモデルを使います。再学習は不要です。
 
