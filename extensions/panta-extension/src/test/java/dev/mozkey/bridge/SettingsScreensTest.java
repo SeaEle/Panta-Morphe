@@ -203,7 +203,8 @@ public class SettingsScreensTest {
     @Test public void twelveKeySettingsIndependentOfQwerty() {
         SettingsActivity a=Robolectric.buildActivity(SettingsActivity.class).setup().get();
         View root=a.getWindow().getDecorView();
-        assertTrue(shows(root,"12キー（3×3）の打ち間違い補正"));
+        assertTrue(shows(root,"12キーの打ち間違い補正"));
+        assertTrue(shows(root,"12キーのジェスチャー"));
         tap(root,"12キーの日本語（かな）");tap(dialog(),"確定時に自動補正");
         assertEquals("auto",Settings.string(a,Settings.FLICK_JA,"suggest"));
         assertEquals("suggest",Settings.string(a,Settings.QWERTY_JA,"suggest"));

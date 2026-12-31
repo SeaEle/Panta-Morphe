@@ -229,7 +229,7 @@ final class Settings {
             "3回以上確定した語の読みをタップで選べる候補に追加します。指の軌跡は学習しません。軽量モードでは使いません", true)
             .dependsOn=QWERTY_STRONG;
 
-        Section flick = section("12キー（3×3）の打ち間違い補正");
+        Section flick = section("12キーの打ち間違い補正");
         choice(flick, FLICK_JA, "12キーの日本語（かな）", QwertyCorrection.SUGGEST, modes, labels);
         choice(flick, FLICK_EN, "12キーの英語（ABC）", QwertyCorrection.SUGGEST, modes, labels);
         bool(flick, FLICK_STRONG, "12キーの補正を強化",
@@ -278,7 +278,7 @@ final class Settings {
         choice(gestures, SWIPE_STEP, "1回の削除に必要な距離", "normal",
             a("short", "normal", "wide"), a("短め", "標準", "長め")).dependsOn = SWIPE_DELETE;
 
-        Section flickGestures = section("12キー（3×3）のジェスチャー");
+        Section flickGestures = section("12キーのジェスチャー");
         bool(flickGestures, FLICK_TRACE, "12キーをなぞって単語を入力（試験版）",
             "未確定の文字がないとき、3つ以上の行キーを曲がりながらなぞります。例「あ→ら→か→た→あ」で「ありがとう」。表示された候補をタップして入力します。ABCにも対応", false);
         bool(flickGestures, FLICK_TRACE_PERSONAL, "12キーのなぞり入力に学習した語を使う",
