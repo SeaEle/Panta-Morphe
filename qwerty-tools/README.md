@@ -1,6 +1,6 @@
 # Mesh のビルドと検証
 
-基点は [Panta-Morphe v1.12.0](https://github.com/nanbeimerco/Panta-Morphe/tree/v1.12.0) です。拡張のソースと合成試験は [panta-extension](../extensions/panta-extension/src) にあります。以下のコマンドはリポジトリのルートから実行します。
+基点は [Panta-Morphe v1.12.1](https://github.com/nanbeimerco/Panta-Morphe/tree/v1.12.1) です。拡張のソースと合成試験は [panta-extension](../extensions/panta-extension/src) にあります。以下のコマンドはリポジトリのルートから実行します。
 
 ## キーボードの試験
 
@@ -145,7 +145,7 @@ MESH_FIT_REPLAY=local-build/eval/test.tsv MESH_SAMPLES=840 MESH_FIT_SEED=317473 
 
 ## パッチのビルド
 
-[CI](../.github/workflows/ci.yml) では本家配布の日本語エンジン v37 とグライド関連ファイルを取得し、SHA-256 を照合します。フォーク上で手動実行する場合は Actions の **CI** を選択します。Release は配布用の別ワークフローです。
+[CI](../.github/workflows/ci.yml) では本家配布のMozkey v38、Zenz v37 とグライド関連ファイルを取得し、SHA-256 を照合します。フォーク上で手動実行する場合は Actions の **CI** を選択します。Release は配布用の別ワークフローです。
 
 ARM64 の推論高速化には Android NDK r30 を使います。ローカルでは次のコマンドでライブラリを生成し、ページ境界、JNI の公開シンボル、浮動小数点の演算を検査できます。ライブラリがない場合は Java で推論します。
 
