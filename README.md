@@ -1,9 +1,22 @@
 # Panta-Morphe · Mesh
 
-[nanbeimerco/Panta-Morphe](https://github.com/nanbeimerco/Panta-Morphe) の公開フォークです。[v1.12.0](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/v1.12.0) を基点に、日本語の入力中に意図しない置き換えを減らし、QWERTY と 12 キーで選べる補正候補を増やす開発を行っています。
+[nanbeimerco/Panta-Morphe](https://github.com/nanbeimerco/Panta-Morphe) の公開フォークです。[v1.12.0](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/v1.12.0) を基点に、日本語の入力中に意図しない置き換えを減らし、QWERTY と 12キーで選べる補正候補を増やす開発を行っています。
 
-- [本家 main との差分](https://github.com/nanbeimerco/Panta-Morphe/compare/main...SeaEle:Panta-Morphe:main) ・ [変更履歴](https://github.com/SeaEle/Panta-Morphe/commits/main/)
-- 変更はこのフォークの main で公開します。本家のリリースと導入手順は以下のとおりです。配布済みの本家パッチにはこのフォーク独自の変更は含まれません。
+[本家との差分](https://github.com/SeaEle/Panta-Morphe/compare/nanbeimerco:main...main) ・ [変更履歴](https://github.com/SeaEle/Panta-Morphe/commits/main/) ・ [ビルドと検証](qwerty-tools/README.md) ・ [CI](https://github.com/SeaEle/Panta-Morphe/actions/workflows/ci.yml)
+
+| 入力方法 | このフォークで追加した機能 |
+|---|---|
+| QWERTY | 日本語と英語の誤打鍵候補、文字抜け・転置・数字の混入への対応、打鍵間隔に応じたライブ変換の待ち時間、グライド入力の追加候補 |
+| 12キー | かなとABCの行やフリック方向のずれ、濁点・小文字の補正、複数の行をなぞる入力（試験版、初期オフ） |
+| 両方 | 全国の方言候補、選んだ修正の端末内学習、削除キーを左に引くと日本語は文節、英語は単語ごとにその場で削除 |
+
+「日本語入力」のライブ変換で使えます。「QWERTYの打ち間違い補正」と「12キーの打ち間違い補正」はそれぞれ初期値が「候補のみ」です。たとえば「ありが5う」に「ありがとう」が表示された場合、候補を選ぶまで数字は残ります。「確定時に自動補正」に切り替えても、数字混じりの候補は手動で選びます。
+
+**本家と共通の操作**　Enter は本家の「変換」→「エンターキー」に統合しました。初回は確定のみ、次に改行・送信する設定です。旧版でこの機能をオフにしていた場合や、すでに本家の3方式のいずれかを選んでいた場合は選択を引き継ぎます。下スワイプも本家の設定で選べます。
+
+**補正と学習**　本家の「打ち間違い（実験的）」は独立しています。押した瞬間の置換を有効にすると、候補を選ぶ前に入力が変わることがあります。Mesh の追加補正は端末内で動作し、学習を有効にすると確定した語や選択した修正をアプリ内に保存します。「補正の学習（両配列共通）」で学習を停止でき、「補正の学習データを管理」で保存データを削除できます。パスワード欄や学習禁止欄などは対象外です。通常のテキスト欄に書いた機密情報は判別できません。
+
+このフォークの開発版は main にあります。以下は本家の説明です。本家配布のパッチに上記の追加機能は含まれません。
 
 ---
 
