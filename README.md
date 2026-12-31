@@ -1,3 +1,12 @@
+# Panta-Morphe · Mesh
+
+[nanbeimerco/Panta-Morphe](https://github.com/nanbeimerco/Panta-Morphe) の公開フォークです。[v1.12.0](https://github.com/nanbeimerco/Panta-Morphe/releases/tag/v1.12.0) を基点に、日本語の入力中に意図しない置き換えを減らし、QWERTY と 12 キーで選べる補正候補を増やす開発を行っています。
+
+- [本家 main との差分](https://github.com/nanbeimerco/Panta-Morphe/compare/main...SeaEle:Panta-Morphe:main) ・ [変更履歴](https://github.com/SeaEle/Panta-Morphe/commits/main/)
+- 変更はこのフォークの main で公開します。本家のリリースと導入手順は以下のとおりです。配布済みの本家パッチにはこのフォーク独自の変更は含まれません。
+
+---
+
 # Panta-Morphe
 
 **PixelBoard + Mozkey / Zenz 日本語入力エンジン 統合 Morphe パッチ**（公式 Gboard 向け）

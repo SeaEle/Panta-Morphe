@@ -32,3 +32,17 @@ release-assets/
 output/
 input/
 tmp/
+
+# Per-machine build inputs and test outputs
+/local-build/
+/.mesh-local/
+*.apk
+*.apks
+*.aab
+*.sqlite*
+*.db
+*.db-*
+*.log
+.env
+.env.*
+__pycache__/
