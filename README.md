@@ -195,7 +195,7 @@ QWERTY と記号（?123）のキーごとに、長押しで出すポップアッ
 ## 導入手順（Morphe Manager）
 
 ### 1. 公式 Gboard の準備（APKMirror）
-1. **[APKMirror — Gboard 18.8.4.1022711984-release](https://www.apkmirror.com/apk/google-inc/gboard/gboard-18-8-4-1022711984-release/)** を開きます（これまでの [18.8.3](https://www.apkmirror.com/apk/google-inc/gboard/gboard-the-google-keyboard-18-8-3-1022711984-release/) も使えます）。
+1. **[APKMirror — Gboard 18.8.4.1022711984-release](https://www.apkmirror.com/apk/google-inc/gboard/gboard-the-google-keyboard-18-8-4-1022711984-release/)** を開きます（これまでの [18.8.3](https://www.apkmirror.com/apk/google-inc/gboard/gboard-the-google-keyboard-18-8-3-1022711984-release/) も使えます）。
 2. **`arm64-v8a` 向けの `.apkm`（BUNDLE）または単体 `.apk`** をダウンロードします（v1.3.0 より両方に対応しています）。
    - **おすすめ**: 音声入力ライブラリ（`libdictation_jni.so`）を含む **`BUNDLE`（`.apkm`）**、または単体 `.apk` のどちらもそのまま Morphe Manager でパッチ適用できます。
    - **注意**: Morphe Manager の自動ダウンロードボタンは Morphe サーバー側の検索結果（Uptodown 等）を開く場合があるため、上の **APKMirror** リンクから直接ダウンロードすることを推奨します。
