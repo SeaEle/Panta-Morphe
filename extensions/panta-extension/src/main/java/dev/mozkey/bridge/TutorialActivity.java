@@ -45,7 +45,7 @@ import java.util.Set;
  */
 public final class TutorialActivity extends Activity implements Tutorial.Listener, DataJobs.Watcher {
     static final String SCREEN = "screen";
-    static final int WELCOME = -1, FINISH = -2, HUB = -3, TAPS = -4;  // others: the lesson
+    static final int WELCOME = -1, FINISH = -2, HUB = -3, TAPS = -4, BENCH = -5;  // others: the lesson
     private TapCoach coach;
 
     private static final String PREFS = "panta_tutorial";
@@ -176,6 +176,7 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
     @Override
     protected void onPause() {
         resumed = false;
+        cancelMeasurement();
         if(coach!=null)coach.pause();
         stop();
         super.onPause();
@@ -183,6 +184,7 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
 
     @Override
     protected void onDestroy() {
+        cancelMeasurement();
         if(coach!=null)coach.dispose();
         DataJobs.unwatch(this);
         super.onDestroy();
@@ -204,7 +206,7 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
 
     @Override
     public void onBackPressed() {
-        if (screen==TAPS || screen >= 0 && single) show(HUB);
+        if (screen==TAPS || screen==BENCH || screen >= 0 && single) show(HUB);
         else finish();
     }
 
@@ -287,6 +289,7 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
 
     /** Shows [s]: WELCOME, FINISH, HUB or a lesson. */
     void show(int s) {
+        cancelMeasurement();
         if(coach!=null){coach.dispose();coach=null;}
         boolean lesson = s >= 0, was = screen >= 0;
         if (was && !lesson) {
@@ -296,13 +299,15 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
         boolean same = s == screen && holder.getChildCount() > 0;
         screen = s;
         skip.setVisibility(lesson ? View.VISIBLE : View.GONE);
-        wave.setVisibility(s == HUB || s == TAPS ? View.INVISIBLE : View.VISIBLE);
+        wave.setVisibility(s == HUB || s == TAPS || s == BENCH ? View.INVISIBLE : View.VISIBLE);
         View v;
         if (lesson) {
             if (lessonPage == null) lessonPage = buildLesson();
             v = lessonPage;
         } else {
-            if(s==TAPS){
+            if(s==BENCH) {
+                v=buildBenchmark();
+            } else if(s==TAPS){
                 coach=new TapCoach(this,c,this,()->show(HUB));
                 v=coach;
             }else v = s == WELCOME ? buildWelcome() : s == FINISH ? buildFinish() : buildHub();
@@ -974,10 +979,89 @@ public final class TutorialActivity extends Activity implements Tutorial.Listene
 
     // ------------------------------------------------------------------ the list
 
+    private Thread measuring;
+    private LinearLayout scores;
+    private TextView measureButton;
+
+    private View buildBenchmark() {
+        View[] inner=new View[1];
+        View view=column(inner,TutorialViews.button(this,"使い方に戻る",soft,onSoft,()->show(HUB)));
+        LinearLayout l=(LinearLayout)inner[0];
+        l.addView(text("補正の速さ",32,c.onSurface,true));
+        l.addView(text("この端末で日本語の例を使い、候補を探す時間を比べます。入力履歴は使いません。測定だけでは設定は変わりません。",16,c.onSurfaceVariant,false),below(dp(12)));
+        measureButton=TutorialViews.button(this,"測定する",c.primary,c.onPrimary,this::measure);
+        l.addView(measureButton,below(dp(16)));
+        scores=new LinearLayout(this);
+        scores.setOrientation(LinearLayout.VERTICAL);
+        scores.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        l.addView(scores,below(dp(12)));
+        return view;
+    }
+
+    private void measure() {
+        if (screen!=BENCH || measuring!=null) return;
+        measureButton.setEnabled(false);
+        measureButton.setText("測定中…");
+        scores.removeAllViews();
+        Context app=getApplicationContext();
+        measuring=new Thread(()->{
+            Thread worker=Thread.currentThread();
+            CorrectionBenchmark.Result q=CorrectionBenchmark.run(app,false,worker::isInterrupted);
+            if(worker.isInterrupted())return;
+            CorrectionBenchmark.Result f=CorrectionBenchmark.run(app,true,worker::isInterrupted);
+            main.post(()->{
+                if (measuring!=worker || screen!=BENCH) return;
+                measuring=null;
+                showScores(q,f);
+            });
+        },"panta-model-check");
+        measuring.start();
+    }
+
+    private void cancelMeasurement() {
+        if (measuring==null) return;
+        measuring.interrupt();
+        measuring=null;
+        measureButton.setText("もう一度測定する");
+        measureButton.setEnabled(true);
+    }
+
+    void showScores(CorrectionBenchmark.Result q,CorrectionBenchmark.Result f) {
+        if(screen!=BENCH)return;
+        measureButton.setText("もう一度測定する");
+        measureButton.setEnabled(true);
+        scores.removeAllViews();
+        for(CorrectionBenchmark.Result r:new CorrectionBenchmark.Result[]{q,f}) {
+            String layout=r.flick?"12キー":"QWERTY";
+            int best=r.recommendation();
+            String title=layout+(best<0?"":" のおすすめ　"+CorrectionBenchmark.LABELS[best]);
+            scores.addView(text(title,19,c.primary,true),below(dp(12)));
+            scores.addView(text("現在の設定　"+r.current(this),15,c.onSurfaceVariant,false),below(dp(4)));
+            scores.addView(text(r.summary(),15,c.onSurface,false),below(dp(6)));
+            if(best<0)continue;
+            if (!Settings.bool(this,r.flick?Settings.FLICK_STRONG:Settings.QWERTY_STRONG,true)
+                    || !Settings.bool(this,r.flick?Settings.FLICK_NET:Settings.QWERTY_NET,true)
+                    || "off".equals(Settings.string(this,r.flick?Settings.FLICK_JA:Settings.QWERTY_JA,"suggest"))) {
+                scores.addView(text("補正の一部がオフです。処理量を変更しても、オフの機能は有効になりません。",14,c.onSurfaceVariant,false),below(dp(6)));
+            }
+            if(!CorrectionBenchmark.LABELS[best].equals(r.current(this))) {
+                scores.addView(TutorialViews.button(this,layout+" に適用",soft,onSoft,()->{
+                    if (screen!=BENCH || measuring!=null) return;
+                    r.apply(this);
+                    showScores(q,f);
+                }),below(dp(8)));
+            }
+        }
+        scores.addView(text("各行の数値は候補を探す時間の中央値と、90%の処理が終わる時間です。各30回のうち27回以上が35 ms以内に収まる、最も詳しい設定をすすめます。",14,c.onSurfaceVariant,false),below(dp(16)));
+        scores.addView(text("「詳しく調べる」はフルモデルです。端末の負荷で結果が変わります。補正精度や画面の表示時間は測りません。",14,c.onSurfaceVariant,false),below(dp(8)));
+    }
+
     private void addTapLesson(LinearLayout l) {
         l.addView(text("自分に合わせる　・　任意",14,c.primary,true),below(dp(20)));
         l.addView(TutorialViews.button(this,TapCoach.TITLE,soft,onSoft,
                 ()->show(TAPS)),below(dp(8)));
+        l.addView(TutorialViews.button(this,"補正の速さを測る",soft,onSoft,
+                ()->show(BENCH)),below(dp(8)));
     }
 
     private View buildHub() {

@@ -32,7 +32,9 @@ final class QwertyInput {
     private static volatile boolean capable,preparing,failedLarge;
     private static volatile NeuralCorrection large;
 
-    private static boolean supportsLarge(Context c) {
+    static QwertyCorrection loadedModel() { return model; }
+
+    static boolean supportsLarge(Context c) {
         if (android.os.Build.VERSION.SDK_INT<33) return false;
         try {
             android.app.ActivityManager manager=(android.app.ActivityManager)
