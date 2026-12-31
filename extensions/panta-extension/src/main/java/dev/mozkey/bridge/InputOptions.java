@@ -23,11 +23,11 @@ final class InputOptions {
         }
     }
 
-    private static final String DELETE_HELP = "削除キーから左に引くと、日本語は1文節、英語は1単語ずつすぐに消えます。"
-            + "1回分の距離を選びます。短いほど少しの移動で消えます。右に戻しても復元できません。";
+    private static final String DELETE_HELP = "削除キーを左にスワイプすると、日本語は1文節、英語は1単語ずつすぐに消えます。"
+            + "指を離さず右に戻すと、戻した分だけ復元します。指を離すと確定します。1回分の距離を選んでください。";
 
     private static Item swipe(String key, String layout) {
-        return new Item(key, layout + "で引く距離", DELETE_HELP, Kind.CHOICE, "normal",
+        return new Item(key, layout + "のスワイプ距離", DELETE_HELP, Kind.CHOICE, "normal",
                 new String[]{"off", "short", "normal", "wide"},
                 new String[]{"オフ", "短め", "標準", "長め"});
     }
@@ -95,7 +95,7 @@ final class InputOptions {
 
     static String describe(Context c, Item item, String value, String label) {
         if (item == SWIPE || item == FLICK_SWIPE)
-            return "off".equals(value) ? label : label + "（1文節・1単語ずつ削除）";
+            return "off".equals(value) ? label : label + "・右に戻すと復元";
         if (item == SIZE && (!bool(c, QWERTY_NET, true) || !bool(c, QWERTY_STRONG, true)
                 || "off".equals(string(c, QWERTY_JA, "suggest"))))
             return label + "（文字の推定はオフ）";

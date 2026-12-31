@@ -46,12 +46,18 @@ public class SwipeDeleteTest {
     }
     static final class Editor extends BaseInputConnection {
         int reads, writes, rightDeletes;
-        boolean deny, stall, legacy, unavailable;
+        boolean deny, stall, legacy, unavailable, oversized, denyRestore;
+        int restores;
+        @Override public boolean commitText(CharSequence text,int cursor) {
+            restores++;
+            return !denyRestore && super.commitText(text,cursor);
+        }
         Runnable beforeRead;
         Editor(Ime ime){super(new View(ime),true);}
         @Override public SurroundingText getSurroundingText(int b,int a,int flags){
             reads++;
             if(beforeRead!=null){Runnable r=beforeRead;beforeRead=null;r.run();}
+            if(oversized)return super.getSurroundingText(1000,1000,flags);
             return legacy?null:super.getSurroundingText(b,a,flags);
         }
         @Override public CharSequence getTextBeforeCursor(int n,int flags){
@@ -96,7 +102,7 @@ public class SwipeDeleteTest {
         if(!text.isEmpty())editor.commitText(text,1);
         ime.active=ic=SoftCommit.wrap(editor);
         SoftCommit.fixSelection(0,0,text.length(),text.length(),-1,-1);
-        editor.reads=editor.writes=0;
+        editor.restores=editor.reads=editor.writes=0;
     }
     @Before public void setUp()throws Exception{
         ime=Robolectric.buildService(Ime.class).get();
@@ -195,18 +201,141 @@ public class SwipeDeleteTest {
         assertEquals(0,editor.reads);
     }
 
-    @Test public void immediateStepsOnlyOnNewLeftProgress(){
+    @Test public void hysteresisRestoresAndAllowsRepeat(){
         down();move(344);
         assertEquals("私は学校に行きました。",text());
         assertEquals(0,editor.reads);
         move(320);assertEquals("私は学校に",text());
-        move(323);move(348);move(320);idle(800);
+        move(323);move(328);
+        assertEquals(0,editor.restores);
+        move(348);assertEquals("私は学校に行きました。",text());
+        move(320);idle(800);
         assertEquals("私は学校に",text());
         move(279);assertEquals("私は",text());
         move(239);assertEquals("",text());
         up(239);
-        assertEquals(3,editor.writes);assertEquals(0,downs);assertEquals(0,ups);
+        assertEquals(4,editor.writes);assertEquals(1,editor.restores);assertEquals(0,downs);assertEquals(0,ups);
     }
+    @Test public void restoreFromEmptyThenReverseOnBothLayouts() {
+        for(boolean keypad:new boolean[]{false,true}){
+            connect("私は学校に行きました。");
+            if(keypad)twelve(false,"削除");
+            int y=keypad?520:616;
+            send(ACTION_DOWN,357,y);
+            send(ACTION_MOVE,keypad?190:220,y);assertEquals("",text());
+            send(ACTION_MOVE,keypad?254:277,y);assertEquals("私は",text());
+            send(ACTION_MOVE,308,y);assertEquals("私は学校に",text());
+            send(ACTION_MOVE,357,y);assertEquals("私は学校に行きました。",text());
+            send(ACTION_MOVE,308,y);assertEquals("私は学校に",text());
+            send(ACTION_UP,357,y);assertEquals("私は学校に行きました。",text());
+            assertEquals(0,editor.rightDeletes);
+            assertEquals(0,downs);
+        }
+    }
+
+    @Test public void draggingBeyondStartDoesNotRequireRetracingEmptySpace() {
+        connect("one two");
+        down();move(42);assertEquals("",text());
+        move(47);assertEquals("",text());
+        move(83);assertEquals("one ",text());
+        move(124);assertEquals("one two",text());
+        move(357);move(320);assertEquals("one ",text());
+        up(357);assertEquals("one two",text());
+    }
+
+    @Test public void searchUrlAndWebFieldsAllowOnlyEditing() {
+        int[] types={InputType.TYPE_TEXT_VARIATION_URI,InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT,
+                InputType.TYPE_TEXT_VARIATION_FILTER,InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE,
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                InputType.TYPE_TEXT_VARIATION_URI|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS|
+                        InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE};
+        for(int type:types) {
+            ime.info=normal();
+            ime.info.imeOptions=EditorInfo.IME_ACTION_SEARCH;
+            ime.info.inputType|=type;
+            for(boolean old:new boolean[]{false,true}) {
+                connect("one two three");
+                editor.legacy=old;
+                assertFalse(QwertyInput.safe(ime.info));
+                down();move(277);assertEquals("one ",text());
+                move(320);assertEquals("one two ",text());
+                up(357);assertEquals("one two three",text());
+                assertEquals(0,downs);
+                assertEquals(0,editor.rightDeletes);
+            }
+        }
+        ime.info.packageName="com.android.chrome";
+        ime.info.imeOptions=EditorInfo.IME_ACTION_GO;
+        twelve(false,"削除");
+        connect("私は学校に行きました。");
+        send(ACTION_DOWN,358,520);send(ACTION_MOVE,250,520);assertEquals("私は",text());
+        send(ACTION_UP,358,520);assertEquals("私は学校に行きました。",text());
+    }
+
+    @Test public void restoreExactTextAndCursorBeforeSuffix() {
+        for(String suffix:new String[]{"e\u0301","👩‍💻","🧑🏽‍💻","🇯🇵","hello!  ","行きました。"}) {
+            String before="first "+suffix;
+            connect(before+"右側");
+            int cursor=before.length();
+            editor.setSelection(cursor,cursor);SoftCommit.fixSelection(0,0,cursor,cursor,-1,-1);
+            down();move(320);
+            assertFalse(text().equals(before+"右側"));assertTrue(text().endsWith("右側"));
+            up(357);assertEquals(before+"右側",text());
+            assertEquals(cursor,android.text.Selection.getSelectionStart(editor.getEditable()));
+            assertEquals(0,editor.rightDeletes);
+        }
+    }
+
+    @Test public void oversizedAnswerClipsOnBothSidesAndRestores() {
+        String before="first ".repeat(60)+"long word";
+        String after=" end".repeat(30);
+        connect(before+after);editor.oversized=true;
+        editor.setSelection(before.length(),before.length());
+        SoftCommit.fixSelection(0,0,before.length(),before.length(),-1,-1);
+        down();move(320);assertEquals(before.substring(0,before.length()-4)+after,text());
+        move(277);assertEquals("first ".repeat(60)+after,text());
+        move(357);up(357);
+        assertEquals(before+after,text());assertEquals(1,editor.restores);
+    }
+
+    @Test public void undoNeverCrossesAnEditSelectionFieldOrRelease() {
+        connect("one two");down();move(320);editor.getEditable().replace(0,3,"xxx");up(357);
+        assertEquals("xxx ",text());assertEquals(0,editor.restores);
+        connect("one two");down();move(320);editor.setSelection(1,1);up(357);
+        assertEquals("one ",text());assertEquals(0,editor.restores);
+        connect("one");down();move(320);assertEquals("",text());
+        editor.commitText("other",1);editor.setSelection(0,5);up(357);
+        assertEquals("other",text());assertEquals(1,editor.restores);
+        connect("one two");down();move(320);ime.info=normal();up(357);
+        assertEquals("one ",text());
+        connect("one two");down();move(320);editor.beforeRead=()->connect("new");up(357);
+        assertEquals("new",text());assertEquals(0,editor.restores);
+        connect("one two");down();move(320);send(ACTION_CANCEL,357,616);
+        assertEquals("one ",text());assertEquals(0,editor.restores);
+        connect("one two");down();move(320);up(320);down();move(390);up(390);
+        assertEquals("one ",text());assertEquals(0,editor.restores);
+    }
+
+    @Test public void rejectedOrStaleEditsNeverDuplicateText() {
+        connect("one two");editor.stall=true;down();move(320);up(357);
+        assertEquals("one two",text());assertEquals(0,editor.restores);
+        connect("one two");down();move(320);editor.denyRestore=true;
+        move(357);move(320);up(357);
+        assertEquals("one ",text());assertEquals(1,editor.restores);
+    }
+
+    @Test public void restoresDisplayedSegmentsWithoutLearningOrExtraCommit()throws Exception{
+        connect("前");ic.setComposingText("東京都交通局",1);
+        parts().add(new String[]{"東京都","とうきょうと","0"});
+        parts().add(new String[]{"交通局","こうつうきょく","1"});
+        down();move(277);assertEquals("前",text());
+        move(320);assertEquals("前東京都",text());
+        up(357);assertEquals("前東京都交通局",text());
+        assertFalse(SoftCommit.sentenceOpen());
+        ic.commitText("東京都交通局",1);
+        assertEquals("前東京都交通局",text());
+    }
+
     @Test public void crossingThreeInOneFrameIsOneEdit(){
         connect("one two three four");
         down();move(239);
@@ -219,8 +348,8 @@ public class SwipeDeleteTest {
         MotionEvent ev=MotionEvent.obtain(100,130,ACTION_MOVE,277,616,0);
         try {ev.addBatch(143,332,616,1,1,0);root.dispatchTouchEvent(ev);}
         finally {ev.recycle();}
-        assertEquals("one two ",text());move(277);up(277);
-        assertEquals("one two ",text());assertEquals(1,editor.writes);
+        assertEquals("one two three ",text());move(277);up(277);
+        assertEquals("one two ",text());assertEquals(2,editor.writes);
     }
     @Test public void fastFlickWithNoIntermediateSample(){
         down();up(320);
@@ -298,7 +427,7 @@ public class SwipeDeleteTest {
     @Test public void protectedFieldsNeverReadForTheGesture(){
         bs.setOnTouchListener((v,e)->{if(e.getAction()==ACTION_DOWN)downs++;return true;});
         for(int type:new int[]{InputType.TYPE_TEXT_VARIATION_PASSWORD,InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
-                InputType.TYPE_TEXT_VARIATION_URI,InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD}){
+                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD}){
             ime.info.inputType=InputType.TYPE_CLASS_TEXT|type;down();move(239);up(239);
         }
         ime.info=normal();ime.info.imeOptions=EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;

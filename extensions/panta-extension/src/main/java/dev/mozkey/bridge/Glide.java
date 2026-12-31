@@ -1526,6 +1526,14 @@ final class Glide {
             return;
         }
         scannedForCorrection = true;
+        InputMethodService service=SegmentStrip.service();
+        if (service==null || !QwertyInput.safe(service.getCurrentInputEditorInfo())) {
+            // A search field may permit only the erase gesture. Do not feed
+            // letter contacts into prediction, calibration or diagnostics.
+            LiveTyping.leave();
+            SoftCommit.qwertyKey(null, false);
+            return;
+        }
         classifyScannedKey(x,y);
     }
 

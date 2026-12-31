@@ -5,6 +5,9 @@ import android.view.inputmethod.InputConnection;
 
 /** A bounded view of an ordinary text field, used only while dragging. */
 final class EraseWindow {
+    // A real empty field is a valid restoration target. Never confuse it
+    // with an invalid response or an active selection.
+    private static final EraseWindow INVALID=new EraseWindow("","",-1);
     final String left, right;
     final int cursor; // -1 if an older editor did not provide a document offset.
 
@@ -18,7 +21,7 @@ final class EraseWindow {
         if(android.os.Build.VERSION.SDK_INT>=31) {
             try {
                 EraseWindow w=Api31.read(ic);
-                if(w!=null)return w;
+                if(w!=null)return w==INVALID?null:w;
             } catch(AbstractMethodError | UnsupportedOperationException unsupported) {
                 // Compatibility wrapper over an old editor.
             }
@@ -40,11 +43,14 @@ final class EraseWindow {
             int n=s.getSelectionStart(), len=s.getText().length(), offset=s.getOffset();
             // A non-null but unsuitable reply (especially a selection) must
             // not be retried with a less informative legacy call.
-            if(n!=s.getSelectionEnd() || n<0 || n>len || n>PhraseBreaks.WINDOW ||
-                    len-n>PhraseBreaks.AFTER || offset>Integer.MAX_VALUE-n)
-                return new EraseWindow("","",-1);
-            String text=s.getText().toString();
-            return new EraseWindow(text.substring(0,n),text.substring(n),offset<0?-1:offset+n);
+            if(n!=s.getSelectionEnd() || n<0 || n>len || offset>Integer.MAX_VALUE-n)
+                return INVALID;
+            // Some editors supply a larger window than requested. Keep only
+            // the bounded parts needed for the gesture, never the whole field.
+            CharSequence text=s.getText();
+            String left=text.subSequence(Math.max(0,n-PhraseBreaks.WINDOW),n).toString();
+            String right=text.subSequence(n,n+Math.min(len-n,PhraseBreaks.AFTER)).toString();
+            return new EraseWindow(left,right,offset<0?-1:offset+n);
         }
     }
 }

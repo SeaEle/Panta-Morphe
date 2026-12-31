@@ -988,9 +988,15 @@ public final class SoftCommit extends InputConnectionWrapper {
         final boolean keypad;
         final int version, fieldId, inputType;
         final EditorInfo field;
-        int cursor, next;
+        int cursor, next, count, end;
         int[] lengths;
-        String remaining, right;
+        String original, right;
+        void clearText() {
+            original=right=null;
+            lengths=null;
+            closed=true;
+        }
+        boolean closed;
         EraseSession(EditorInfo field,int version,int cursor,boolean keypad) {
             this.keypad=keypad;
             this.field=field;
@@ -1036,7 +1042,7 @@ public final class SoftCommit extends InputConnectionWrapper {
             android.inputmethodservice.InputMethodService ime=SegmentStrip.service();
             if(!erasable() || ime==null)return null;
             EditorInfo field=ime.getCurrentInputEditorInfo();
-            if(!QwertyInput.safe(field))return null;
+            if(!PhraseSwipe.editable(field))return null;
             return new EraseSession(field,eraseVersion,start>=0?cursorNow():from(0),keypad);
         }
     }
@@ -1063,52 +1069,70 @@ public final class SoftCommit extends InputConnectionWrapper {
     }
 
     private boolean validErase(android.inputmethodservice.InputMethodService ime,EraseSession s) {
-        if(ime==null || ime!=SegmentStrip.service() || s==null || s.version!=eraseVersion ||
+        if(ime==null || ime!=SegmentStrip.service() || s==null || s.closed || s.version!=eraseVersion ||
                 ime.getCurrentInputEditorInfo()!=s.field || s.field.fieldId!=s.fieldId || s.field.inputType!=s.inputType ||
-                !QwertyInput.safe(s.field) || !erasable() || ime.getCurrentInputConnection()!=this)return false;
+                !PhraseSwipe.editable(s.field) || !erasable() || ime.getCurrentInputConnection()!=this)return false;
         int cursor=start>=0?cursorNow():from(0);
         return cursor==UNKNOWN || s.cursor==UNKNOWN || s.cursor==cursor;
     }
 
-    /** One bounded read and at most one deletion per movement, even if several
-     * thresholds were delivered in the same MotionEvent. No timed repeats. */
-    int erase(android.inputmethodservice.InputMethodService ime,EraseSession s,int steps) {
+    /**
+     * Move to an absolute boundary of this drag. Retain a single bounded snapshot
+     * until release, never a clipboard entry or a sequence of editor operations.
+     * Read within the batch so editors can hide their inline completions.
+     */
+    boolean moveErase(android.inputmethodservice.InputMethodService ime,EraseSession s,int want) {
         synchronized(LOCK) {
-            if(steps<1 || !validErase(ime,s))return 0;
+            if(want<0 || want>PhraseBreaks.LIMIT || !validErase(ime,s))return false;
         }
-        EraseWindow w=EraseWindow.read(target);
-        if(w==null || w.left.isEmpty())return 0;
-        int cursor=w.cursor<0?s.cursor:w.cursor;
-        if(cursor!=UNKNOWN && (cursor<w.left.length() || s.cursor!=UNKNOWN && s.cursor!=cursor))return 0;
-        boolean clipped=cursor==UNKNOWN ? w.left.length()==PhraseBreaks.WINDOW : cursor>w.left.length();
-        String composing;
-        synchronized(LOCK) {
-            if(!validErase(ime,s))return 0;
-            composing=start<0?"":written;
-        }
-        if(s.lengths==null) {
-            s.lengths=PhraseBreaks.plan(w.left,w.right,clipped,composing,
-                    composing.isEmpty()?null:SegmentStrip.shown());
-            s.remaining=w.left;
-            s.right=w.right;
-        } else if(!w.left.endsWith(s.remaining) || !w.right.equals(s.right) ||
-                !clipped && !s.remaining.equals(w.left) && cursor==UNKNOWN)return 0;
-        int chars=0,n=0;
-        while(n<steps && s.next+n<s.lengths.length && s.lengths[s.next+n]>0)
-            chars+=s.lengths[s.next+n++];
-        if(chars<1 || chars>s.remaining.length())return 0;
-        int at=cursor==UNKNOWN?UNKNOWN:cursor-chars;
         int activeStart;
-        // A direct surrounding-text deletion does not touch the right side
-        // of an empty bracket pair. It must not pass through autocorrection.
+        String composing;
         target.beginBatchEdit();
         try {
+            EraseWindow w=EraseWindow.read(target);
+            if(w==null)return false;
+            int cursor=w.cursor<0?s.cursor:w.cursor;
+            if(cursor!=UNKNOWN && (cursor<w.left.length() || s.cursor!=UNKNOWN && s.cursor!=cursor))
+                return false;
+            boolean clipped=cursor==UNKNOWN ? w.left.length()==PhraseBreaks.WINDOW : cursor>w.left.length();
             synchronized(LOCK) {
-                if(!validErase(ime,s) || !written.equals(composing) || !PhraseSwipe.allowed(ime,s.keypad))return 0;
+                if(!validErase(ime,s))return false;
+                composing=start<0?"":written;
+            }
+            if(s.lengths==null) {
+                if(w.left.isEmpty() || want==0)return false;
+                s.lengths=PhraseBreaks.plan(w.left,w.right,clipped,composing,
+                        composing.isEmpty()?null:SegmentStrip.shown());
+                s.original=w.left;
+                s.end=w.left.length();
+                s.right=w.right;
+                while(s.count<s.lengths.length && s.lengths[s.count]>0)s.count++;
+                if(s.count==0)return false;
+            } else {
+                // Longer documents can reveal more text to the left on each delete.
+                int extra=w.left.length()-s.end;
+                if(extra<0 || !w.left.regionMatches(extra,s.original,0,s.end) ||
+                        !w.right.equals(s.right) || extra>0 && !clipped && cursor==UNKNOWN)return false;
+            }
+            int next=Math.min(want,s.count);
+            if(next==s.next)return true;
+            int to=s.end;
+            for(int i=s.next;i<next;i++)to-=s.lengths[i];
+            for(int i=s.next;i>next;i--)to+=s.lengths[i-1];
+            if(to<0 || to>s.original.length())return false;
+            int at=cursor==UNKNOWN?UNKNOWN:cursor+to-s.end;
+            synchronized(LOCK) {
+                if(!validErase(ime,s) || !written.equals(composing) || !PhraseSwipe.allowed(ime,s.keypad))return false;
                 activeStart=start;
-                if(!super.deleteSurroundingText(chars,0))return 0;
-                s.next+=n;
-                s.remaining=s.remaining.substring(0,s.remaining.length()-chars);
+                // Go straight to the editor. A restore must not trigger learning,
+                // autocorrection, bracket pairing, Enter, or any pending conversion.
+                if(to<s.end) {
+                    if(!super.deleteSurroundingText(s.end-to,0))return false;
+                } else {
+                    if(activeStart>=0 || !super.commitText(s.original.substring(s.end,to),1))return false;
+                }
+                s.next=next;
+                s.end=to;
                 s.cursor=at;
                 qwerty.clear();
                 if(activeStart>=0) {
@@ -1149,7 +1173,7 @@ public final class SoftCommit extends InputConnectionWrapper {
             }
         }
         SegmentStrip.qwertyChanged();
-        return n;
+        return true;
     }
 
     /** MozkeyBridge.takeEdgeMove(): Backspace, not an arrow, fixed the sentence at its head. */

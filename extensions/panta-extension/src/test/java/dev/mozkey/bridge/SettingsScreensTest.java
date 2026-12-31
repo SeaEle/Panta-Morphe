@@ -188,7 +188,7 @@ public class SettingsScreensTest {
                     View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY));
             v.layout(0, 0, w, h);
             String[][] labels = {
-                {"打ち間違い補正", "なぞり入力と削除", "日本語と英語、方言、学習と調整", "キーをなぞる、左に引いて削除"},
+                {"打ち間違い補正", "なぞり入力と削除", "日本語と英語、方言、学習と調整", "なぞり入力、スワイプで削除"},
                 {"QWERTYの詳細", "12キーの詳細", "待ち時間、指のずれ、補正の強さ", "フリック、補正、個別の学習"},
                 {"指の動きで候補を追加", "学習した語も候補に", "なぞり入力（試験版）"},
                 {"隣の文字も候補に出す", "数字の押し間違い"},
@@ -350,14 +350,16 @@ public class SettingsScreensTest {
         SettingsActivity a = open(home(), "なぞり入力と削除");
         View root = a.getWindow().getDecorView();
         assertTrue(Settings.on(Settings.prefs(a), Settings.SWIPE_DELETE));
-        pick(root, "QWERTYで引く距離");
+        pick(root, "QWERTYのスワイプ距離");
+        assertTrue(shows(root, "削除キーを左にスワイプして削除"));
         assertTrue(shows(dialog(), "すぐに消えます"));
+        assertTrue(shows(dialog(), "戻した分だけ復元します"));
         pick(dialog(), "長め");
-        pick(root, "QWERTYで引く距離");
+        pick(root, "QWERTYのスワイプ距離");
         pick(dialog(), "オフ");
         assertFalse(Settings.on(Settings.prefs(a), Settings.SWIPE_DELETE));
         assertEquals("wide", Settings.string(a, Settings.SWIPE_STEP, "normal"));
-        pick(root, "QWERTYで引く距離");
+        pick(root, "QWERTYのスワイプ距離");
         pick(dialog(), "短め");
         assertTrue(Settings.on(Settings.prefs(a), Settings.SWIPE_DELETE));
         assertEquals("short", Settings.string(a, Settings.SWIPE_STEP, "normal"));
@@ -387,13 +389,13 @@ public class SettingsScreensTest {
         pick(dialog(), "学習済みの語だけ使う");
         assertEquals("read", Settings.string(a, Settings.FLICK_LEARN, "follow"));
         View gestures = open(home(), "なぞり入力と削除").getWindow().getDecorView();
-        pick(gestures, "12キーで引く距離");
+        pick(gestures, "12キーのスワイプ距離");
         pick(dialog(), "長め");
         assertEquals("wide", Settings.string(a, Settings.FLICK_STEP, "normal"));
         assertFalse(Settings.on(Settings.prefs(a), Settings.FLICK_TRACE));
         pick(gestures, "なぞり入力（試験版）");
         assertTrue(Settings.on(Settings.prefs(a), Settings.FLICK_TRACE));
-        pick(gestures, "12キーで引く距離");
+        pick(gestures, "12キーのスワイプ距離");
         pick(dialog(), "オフ");
         assertFalse(Settings.on(Settings.prefs(a), Settings.FLICK_DELETE));
         assertTrue(Settings.on(Settings.prefs(a), Settings.SWIPE_DELETE));

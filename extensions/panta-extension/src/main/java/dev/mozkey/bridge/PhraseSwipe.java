@@ -2,6 +2,7 @@
 package dev.mozkey.bridge;
 
 import android.inputmethodservice.InputMethodService;
+import android.text.InputType;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
@@ -19,7 +20,7 @@ final class PhraseSwipe {
     private final Glide.Frame frame;
     private final Runnable hold=this::longPress;
     private int state, width, height, pointer, steps;
-    private float first, stride, vertical, slop;
+    private float first, stride, vertical, slop, hysteresis, excess;
     private MotionEvent down;
     private InputMethodService ime;
     private EditorInfo field;
@@ -29,12 +30,31 @@ final class PhraseSwipe {
 
     PhraseSwipe(Glide.Frame frame) { this.frame=frame; }
 
+    // Editing by an explicit gesture is separate from offering predictions.
+    // Search, URL and WebView fields often suppress suggestions or handle their own.
+    static boolean editable(EditorInfo info) {
+        if(info==null || (info.inputType & InputType.TYPE_MASK_CLASS)!=InputType.TYPE_CLASS_TEXT ||
+                (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)!=0)return false;
+        switch(info.inputType & InputType.TYPE_MASK_VARIATION) {
+            case InputType.TYPE_TEXT_VARIATION_NORMAL:
+            case InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE:
+            case InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE:
+            case InputType.TYPE_TEXT_VARIATION_URI:
+            case InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT:
+            case InputType.TYPE_TEXT_VARIATION_FILTER:
+            case InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     static boolean allowed(InputMethodService ime) {
         return allowed(ime,false);
     }
 
     static boolean allowed(InputMethodService ime,boolean keypad) {
-        return ime!=null && !InputMode.simple() && QwertyInput.safe(ime.getCurrentInputEditorInfo())
+        return ime!=null && !InputMode.simple() && editable(ime.getCurrentInputEditorInfo())
                 && !SegmentStrip.isInlineEditorActive() && !WordOffer.capturing() && !Tutorial.active()
                 && Settings.bool(ime,keypad?Settings.FLICK_DELETE:Settings.SWIPE_DELETE,true);
     }
@@ -60,6 +80,7 @@ final class PhraseSwipe {
         slop=Math.min(unit*.25f,ViewConfiguration.get(frame.getContext()).getScaledTouchSlop());
         first=Math.max(slop*2.2f,Math.max(19*density,unit*.73f*scale));
         stride=Math.max(slop*2.5f,unit*1.08f*scale);
+        hysteresis=Math.min(first*.5f,Math.max(slop,stride*.28f));
         vertical=Math.max(slop*2f,keyHeight*.72f);
         width=frame.getWidth();
         height=frame.getHeight();
@@ -69,10 +90,22 @@ final class PhraseSwipe {
         session=snapshot;
         pointer=event.getPointerId(0);
         steps=0;
+        excess=0;
         down=MotionEvent.obtainNoHistory(event);
         state=PENDING;
         frame.postDelayed(hold,HOLD_MS);
         return true;
+    }
+
+    // At the beginning of a short field, extra leftward travel must not
+    // become a dead zone on the return trip. Slide the origin with the finger.
+    private float dragDistance(float left) {
+        left=Math.max(0f,Math.min(left,down.getX()));
+        if(session.count>0) {
+            float last=first+(session.count-1)*stride;
+            excess=Math.max(Math.min(excess,left),left-last-stride*.42f);
+        }
+        return left-excess;
     }
 
     private boolean current() {
@@ -107,6 +140,7 @@ final class PhraseSwipe {
         if(down!=null)down.recycle();
         down=null;
         connection=null;
+        if(session!=null)session.clearText();
         session=null;
         field=null;
         ime=null;
@@ -141,14 +175,15 @@ final class PhraseSwipe {
             }
             if(action!=MotionEvent.ACTION_MOVE && action!=MotionEvent.ACTION_UP)return true;
             int want=steps;
-            // Keep the furthest threshold only. Retracing the same area never
-            // repeats a deletion. A batched fast swipe may cross several at once.
+            // Follow the final position even when both directions are batched.
+            // Cross a slightly different threshold on the way back so finger
+            // jitter cannot repeatedly delete and reinsert a word.
             for(int i=0;i<=event.getHistorySize();i++) {
                 boolean last=i==event.getHistorySize();
                 float x=last?event.getX():event.getHistoricalX(i);
                 float y=last?event.getY():event.getHistoricalY(i);
                 float left=down.getX()-x, dy=Math.abs(y-down.getY());
-                if(!Float.isFinite(x) || !Float.isFinite(y) || x<0 || x>width ||
+                if(!Float.isFinite(x) || !Float.isFinite(y) || (state==PENDING && (x<0 || x>width)) ||
                         dy>vertical || state==PENDING && left< -Math.max(2*slop,first*.8f)) {
                     discard();return true;
                 }
@@ -160,14 +195,20 @@ final class PhraseSwipe {
                     state=DRAG;
                     Glide.clearPrevious();
                 }
-                if(state==DRAG && left>=first)
-                    want=Math.max(want,Math.min(PhraseBreaks.LIMIT,1+(int)((left-first)/stride)));
+                if(state==DRAG) {
+                    left=dragDistance(left);
+                    while(want<PhraseBreaks.LIMIT && left>=first+want*stride)want++;
+                    while(want>0 && left<first+(want-1)*stride-hysteresis)want--;
+                }
             }
-            if(state==DRAG && want>steps) {
-                int n=connection.erase(ime,session,want-steps);
-                if(n>0)frame.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                if(n<want-steps)discard();
-                steps=want;
+            if(state==DRAG && want!=steps) {
+                SoftCommit.EraseSession live=session;
+                int before=live.next;
+                if(!connection.moveErase(ime,live,want) || live!=session) { discard();return true; }
+                if(live.next!=before)frame.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                // The first read reveals how many complete units are available.
+                dragDistance(down.getX()-event.getX());
+                steps=live.next;
             } else if(end && state==PENDING && Math.abs(event.getX()-down.getX())<=slop*1.75f
                     && Math.abs(event.getY()-down.getY())<=slop*1.75f) {
                 // Forward a tap at its actual key, never on a neighbouring letter.
