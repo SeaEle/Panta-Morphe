@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from compare_generation import report
+from compare_generation import report, schedules
 from paired_students import MODES, pairs
 
 
@@ -43,6 +43,24 @@ class MatchedPrograms(unittest.TestCase):
         self.assertEqual('current-full', results['distilled-full']['baseline'])
         self.assertEqual('control-full', results['paired-full']['baseline'])
         self.assertEqual('33.3333', results['paired-standard']['delta2_pp'])
+
+    def test_omissions_reject_an_unverified_split(self):
+        (self.root / 'test.tsv').write_text('synthetic\tarigatou\n', encoding='utf8')
+        with self.assertRaisesRegex(ValueError, 'test.tsv'):
+            schedules(self.root, True)
+
+    def test_incomplete_key_sequence_is_a_guard_even_if_a_word_was_expected(self):
+        scores = {'student': [1 | 2 | 4 | 8 | 16, 2 | 32, 0]}
+        rows = [('omissions', 'tail-pair', 'a'), ('omissions', 'prefix', 'a'),
+                ('omissions', 'clean-taps', 'a')]
+        with contextlib.redirect_stdout(io.StringIO()):
+            report(self.root, rows, scores)
+        with (self.root / 'comparison.csv').open(encoding='utf8') as f:
+            results = {x['set']: x for x in csv.DictReader(f)}
+        self.assertEqual('1', results['omissions/errors']['need'])
+        self.assertEqual('1', results['omissions/errors']['top2'])
+        self.assertEqual('1', results['omissions/prefix']['changedExact'])
+        self.assertEqual('0', results['omissions/clean-taps']['changedExact'])
 
     def test_input_mismatch_and_corrupt_cache(self):
         self.save(2, [1, 1, 0, 0])

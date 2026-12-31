@@ -8,8 +8,7 @@ import argparse
 import hashlib
 from pathlib import Path
 
-from compare_generation import heldout, report
-from prepare_eval import check
+from compare_generation import report, schedules
 
 MODES = ('lite', 'standard', 'full')
 
@@ -44,12 +43,10 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     for arg in ('inputs', 'current', 'control', 'distilled', 'output'):
         cli.add_argument(arg, type=Path)
+    cli.add_argument('--omissions', action='store_true')
     args = cli.parse_args()
-    blind, test = args.inputs / 'blind-v3.tsv', args.inputs / 'test.tsv'
-    for f in (blind, test):
-        check(f.name, f.read_bytes())
     rows = [(name, *line.split('\t')[:2])
-            for name, data in [('blind', blind.read_bytes()), ('held', heldout(test, blind))]
+            for name, data in schedules(args.inputs, args.omissions)
             for line in data.decode('utf8').splitlines()]
     scores, refs = pairs(args.current, args.control, args.distilled, len(rows))
     args.output.mkdir(parents=True, exist_ok=False)

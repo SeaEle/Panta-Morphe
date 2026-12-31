@@ -77,3 +77,22 @@ python3 qwerty-tools/score_keys.py local-build/eval/blind-v3.tsv \
 ```
 
 入力キー列をそのままの綴りに戻せたかを判定する。誤入力は9種類×1,800件の計16,200件。かなに直した時点で正解になる例も含むため、候補検索の16,111件とは分母が違う。正しい打鍵、入力途中の維持を各1,800件で別に評価し、長さ上限を超えうる複合語はこの試験から除く。
+
+## 連続して抜けたキーを含む追加実験
+
+通常の訓練例で、2文字が隣り合って抜ける場合を避ける処理があった。[追加例の生成](gap_examples.py) では、1か所の空きに2文字を出せないモデルのため、すぐ隣の文字を含めて3文字を並べ直す。例えば ABC のうち C だけが入力されたら、C の前、C の位置、次の文字の前に A, B, C の正解を置く。末尾なら直前のキーと終端を使う。端末の出力形式は変わらない。
+
+幅768までを共通とし、384、160、96 の各蒸留と対照に `--gap-rate 0.10` を追加する。元の例の10%を、連続した2文字抜け35%、離れた2文字抜け30%、1文字抜けと隣のキーへの誤打35%の混合で置き換える。学習元は訓練用の7〜20キーの綴り。開発用の2,400例も別に記録するが、選択には元の6,000例の損失と保護条件だけを使う。0にすれば元の乱数列と設定を維持する。
+
+評価用は同じテスト分割から3,000の読みを選び直す。訓練で見ていない読みだが、他の評価と共通の読みがある。各読みにつき語頭・語中・語尾・離れた2文字抜け・1文字抜けと隣接打鍵・正しい打鍵・入力途中を別々に調べる。語尾の脱落は途中の入力と区別できない場合がある。末尾の補完は入力中の保護と分けて解釈する。
+
+```bash
+(cd qwerty-tools && python -m unittest test_gap_examples test_teacher test_generation test_paired_students)
+# current.jar は現行版。control.jar と kd.jar は比較する追加学習の各版。
+for name in current control kd; do
+  python3 qwerty-tools/compare_generation.py local-build/eval "$base/gaps-$name" \
+    --omissions --jar "$base/$name.jar" --workers 2
+done
+python3 qwerty-tools/paired_students.py local-build/eval "$base/gaps-current" \
+  "$base/gaps-control" "$base/gaps-kd" "$base/gaps-paired" --omissions
+```

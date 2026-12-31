@@ -15,6 +15,7 @@ import time
 
 import torch
 
+import gap_examples
 import hard_edits
 import train_gpu as cnn
 from train_edits import SEED, dataset, evaluate, loss, split
@@ -75,8 +76,9 @@ def configure(args):
     if [len(train), len(dev), len(test)] != [139704, 7803, 7719]:
         raise ValueError('unexpected split')
     pairs = hard_edits.confusables([variants for _, variants in train])
-    cnn.prepare(args.words, pairs, args.swaps)
-    return [t.cuda() for t in dataset(dev, 6000, random.Random(SEED + 100))]
+    cnn.prepare(args.words, pairs, args.swaps, args.gap_rate)
+    val = [t.cuda() for t in dataset(dev, 6000, random.Random(SEED + 100))]
+    return val, gap_examples.diagnostic(dev, 'cuda') if args.gap_rate else None
 
 
 def eligible(stats, first, tolerance=5):
@@ -87,12 +89,14 @@ def eligible(stats, first, tolerance=5):
 
 def config(args):
     if (not 0 <= args.mix < 1 or not 0 <= args.swaps <= 1 or not 0 < args.lr <= .01
+            or not 0 <= args.gap_rate <= .3
             or not .5 <= args.temperature <= 5 or min(args.batch, args.steps, args.interval) < 1
             or bool(args.mix) != bool(args.teacher)
             or bool(args.teacher) != bool(args.teacher_sha)):
         raise ValueError('invalid schedule or inconsistent teacher arguments')
     return {k: v for k, v in vars(args).items() if k not in
-            ('output', 'work', 'resume', 'words', 'base', 'teacher')}
+            ('output', 'work', 'resume', 'words', 'base', 'teacher')
+            and (k != 'gap_rate' or v)}
 
 
 def train(args):
@@ -101,7 +105,7 @@ def train(args):
     args.output.mkdir(parents=True, exist_ok=args.resume)
     if shutil.disk_usage(args.work).free < 2 * 1024**3:
         raise RuntimeError('insufficient space for checkpoints')
-    val = configure(args)
+    val, gaps = configure(args)
     net = load_cnn(args.base, args.base_sha).cuda()
     if net.width not in (96, 160, 384, 768):
         raise ValueError('unsupported export width')
@@ -121,6 +125,7 @@ def train(args):
     else:
         initial = evaluate(net, val)
         report(args.output, args=settings, width=net.width, initial=initial,
+               gaps=evaluate(net, gaps) if gaps else None,
                guide=validate(guide, val) if guide is not None else None,
                torch=str(torch.__version__), trainable=sum(p.numel() for p in net.parameters()))
     begin = time.monotonic()
@@ -149,14 +154,17 @@ def train(args):
                    seconds=round(time.monotonic() - begin, 2), peak=torch.cuda.max_memory_allocated())
         if step % args.interval and step != args.steps:
             continue
+        # The extra validation set is diagnostic only. Use the same objective
+        # and clean-input guard for every arm, even with --gap-rate.
         stats = evaluate(net, val)
+        extra = evaluate(net, gaps) if gaps else None
         if not math.isfinite(stats['loss']):
             raise RuntimeError('non-finite development loss')
         if stats['loss'] < best and eligible(stats, initial):
             best = stats['loss']
             atomic_save(dict(net=net.state_dict(), width=net.width, step=step, args=settings,
-                             metrics=stats), args.work / 'best.pt')
-        report(args.output, validation=step, examples=step * args.batch,
+                             metrics=stats, gaps=extra), args.work / 'best.pt')
+        report(args.output, validation=step, examples=step * args.batch, gaps=extra,
                best=best if math.isfinite(best) else None, **stats)
         if step == args.interval or step % (args.interval * 4) == 0 or step == args.steps:
             atomic_save(dict(net=net.state_dict(), optimizer=opt.state_dict(), step=step,
@@ -173,7 +181,7 @@ def train(args):
     target = args.output / 'romaji-v2.bin'
     cnn.atomic(target, model)
     report(args.output, done=True, width=net.width, best_step=best_state['step'],
-           stats=best_state['metrics'], initial=initial, sha256=sha(target), bytes=len(model),
+           stats=best_state['metrics'], gaps=best_state.get('gaps'), initial=initial, sha256=sha(target), bytes=len(model),
            checkpoint_sha256=sha(path), seconds=round(time.monotonic() - begin, 2))
 
 
@@ -190,6 +198,8 @@ if __name__ == '__main__':
     parser.add_argument('--lr', type=float, default=.00007)
     parser.add_argument('--seed', type=int, default=3396000)
     parser.add_argument('--swaps', type=float, default=.055)
+    parser.add_argument('--gap-rate', type=float, default=0.,
+                        help='fraction of targeted omission examples (0 to .30)')
     parser.add_argument('--mix', type=float, default=.32)
     parser.add_argument('--temperature', type=float, default=1.7)
     parser.add_argument('--resume', action='store_true')

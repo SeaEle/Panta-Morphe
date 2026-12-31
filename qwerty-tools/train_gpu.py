@@ -5,6 +5,7 @@ Training uses synthetic examples only. Export model and resumable checkpoints.
 from pathlib import Path
 import argparse, concurrent.futures, hashlib, json, math, os, random, struct, time
 import hard_edits
+import gap_examples
 import numpy as np
 import torch
 from torch import nn
@@ -17,6 +18,8 @@ MAX_MODEL=1_000_000_000
 TRAIN=None
 NEGATIVES=None
 SWAPS=0.
+GAP_RATE=0.
+GAP_WORDS=None
 
 class Residual(nn.Module):
     def __init__(self,width=160):
@@ -89,12 +92,18 @@ def swap_example(s, r):
         x[i], x[i+1] = x[i+1], x[i]
     return x, e, g
 
-def prepare(words,negatives,swaps=0.):
-    global TRAIN,NEGATIVES,SWAPS
+def prepare(words,negatives,swaps=0.,gap_rate=0.):
+    global TRAIN,NEGATIVES,SWAPS,GAP_RATE,GAP_WORDS
+    if not 0. <= gap_rate <= .3:
+        raise ValueError('invalid fraction of omission examples')
+    GAP_RATE=gap_rate
     SWAPS=swaps
     NEGATIVES=negatives
     torch.set_num_threads(1)
     TRAIN=[tuple(k) for _,k in split(Path(words))[0]]
+    GAP_WORDS=gap_examples.pool(TRAIN) if gap_rate else None
+    if gap_rate and not GAP_WORDS:
+        raise ValueError('no suitable training examples')
 
 def targeted(s,r):
     # Extra examples for dropped keys, multiple neighbouring substitutions and
@@ -132,7 +141,9 @@ def make_batch(job):
     data=np.full((3,count,32),-100,np.int8)
     data[0]=PAD
     for i in range(count):
-        if SWAPS and r.random()<SWAPS:
+        if GAP_RATE and r.random()<GAP_RATE:
+            t=gap_examples.sample(GAP_WORDS,r)
+        elif SWAPS and r.random()<SWAPS:
             t=swap_example(r.choice(r.choice(TRAIN)),r)
         elif NEGATIVES:
             t=hard_edits.sample(TRAIN,NEGATIVES,r,targeted)

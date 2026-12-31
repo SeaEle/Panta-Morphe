@@ -64,6 +64,51 @@ def heldout(test, blind):
     return data
 
 
+OMISSIONS_SHA = "6fe1611d1ec69835cf6158c1955683039ee95d40d325c358ce03cfe329efa433"
+
+
+def omissions(test):
+    """New corruptions of held-out readings. No training sampler dependency."""
+    check("test.tsv", test.read_bytes())
+    rng = random.Random(340919)
+    choices = {}
+    for row in test.read_text(encoding="utf8").splitlines():
+        word, keys = row.split("\t")
+        good = [s for s in keys.split() if re.fullmatch("[a-z]{7,20}", s)]
+        if good:
+            choices[word] = good
+    rows = []
+    for word in rng.sample(sorted(choices), 3000):
+        keys = rng.choice(choices[word])
+        n = len(keys)
+        anchor = rng.randrange(1, n - 2)
+        i, j = sorted(rng.sample(range(n - 1), 2))
+        missing, slip = rng.sample(range(n), 2)
+        mixed = list(keys)
+        mixed[slip] = rng.choice(freeze_eval.NEAR[keys[slip]])
+        del mixed[missing]
+        for label, typed in (("head-pair", keys[2:]), ("tail-pair", keys[:-2]),
+                             ("inside-pair", keys[:anchor] + keys[anchor+2:]),
+                             ("apart", keys[:i] + keys[i+1:j+1] + keys[j+2:]),
+                             ("mixed", "".join(mixed)), ("clean-taps", keys),
+                             ("prefix", keys[:-rng.randint(1, min(n - 4, 4))])):
+            rows.append((label, word, keys, typed))
+    data = ("\n".join("\t".join(row) for row in rows) + "\n").encode("utf8")
+    if hashlib.sha256(data).hexdigest() != OMISSIONS_SHA:
+        raise ValueError("Unexpected omission schedule: " + hashlib.sha256(data).hexdigest())
+    return data
+
+
+def schedules(folder, gaps=False):
+    test = folder / "test.tsv"
+    if gaps:
+        return (("omissions", omissions(test)), ("empty", b""))
+    blind = folder / "blind-v3.tsv"
+    for path in (blind, test):
+        check(path.name, path.read_bytes())
+    return (("blind", blind.read_bytes()), ("held", heldout(test, blind)))
+
+
 def build(folder, jar):
     # Count actual scores() entries on each network, including runs returning no
     # candidates. No instrumentation in the application or production sources.
@@ -165,20 +210,20 @@ def run():
     parser.add_argument("--dict", type=Path, default=DEFAULT_WORDS)
     parser.add_argument("--workers", type=int, choices=range(1, 9), default=1,
                         help="Independent JVMs for synthetic evaluation, reserve CPU and memory for other apps")
+    parser.add_argument("--omissions", action="store_true",
+                        help="use a separate two-key omission schedule and output directory")
     args = parser.parse_args()
-    blind, test = [args.schedule / name for name in ("blind-v3.tsv", "test.tsv")]
-    for file in (blind, test, args.dict):
-        check(file.name, file.read_bytes())
-    second = heldout(test, blind)
+    selected = schedules(args.schedule, args.omissions)
+    check(args.dict.name, args.dict.read_bytes())
     args.output.mkdir(parents=True, exist_ok=True)
-    rows = [(name, *line.split("\t")[:2]) for name, data in (("blind", blind.read_bytes()), ("held", second))
+    rows = [(name, *line.split("\t")[:2]) for name, data in selected
             for line in data.decode("utf8").splitlines()]
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        fingerprint = build(folder, args.jar) + bytes.fromhex(HELD_SHA)
+        fingerprint = build(folder, args.jar) + bytes.fromhex(OMISSIONS_SHA if args.omissions else HELD_SHA)
         runners = []
-        original = blind.read_bytes().splitlines(keepends=True)
-        additional = second.splitlines(keepends=True)
+        original = selected[0][1].splitlines(keepends=True)
+        additional = selected[1][1].splitlines(keepends=True)
         for i in range(args.workers):
             # Each child gets an immutable slice of the already verified data.
             first, last = folder / f"blind-{i}.tsv", folder / f"held-{i}.tsv"
