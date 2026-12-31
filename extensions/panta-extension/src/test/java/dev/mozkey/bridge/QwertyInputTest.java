@@ -33,6 +33,10 @@ public class QwertyInputTest {
     public static class Ime extends InputMethodService {
         EditorInfo info = normal();
         InputConnection active;
+        Runnable reply;
+        @Override public void onUpdateSelection(int os,int oe,int ns,int ne,int cs,int ce) {
+            if (reply!=null) reply.run();
+        }
         @Override public InputConnection getCurrentInputConnection() { return active; }
         @Override public EditorInfo getCurrentInputEditorInfo() { return info; }
     }
@@ -1385,6 +1389,13 @@ public class QwertyInputTest {
     }
 
     private void tapVisibleForm(String label,String value,int width) throws Exception {
+        pressVisibleForm(label,value,width);
+        QwertyInput.Choice choice = SoftCommit.qwertyChoice();
+        assertTrue(choice.explicit);
+        assertEquals(value, choice.at(choice.index));
+    }
+
+    private void pressVisibleForm(String label,String value,int width) throws Exception {
         ShadowLooper.idleMainLooper(350, java.util.concurrent.TimeUnit.MILLISECONDS);
         root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                      View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
@@ -1403,9 +1414,187 @@ public class QwertyInputTest {
         assertTrue(SegmentStrip.onStrip(x,y));
         key(x,y);
         ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS);
-        QwertyInput.Choice choice = SoftCommit.qwertyChoice();
-        assertTrue(choice.explicit);
-        assertEquals(value, choice.at(choice.index));
+    }
+
+    @Test public void correctedReadingsRespectSegmentBoundariesAndRejectStaleDrafts() {
+        QwertyInput.Choice word=new QwertyInput.Choice("私は帰化犬","私はきかい",null,null,1,true,null,2);
+        String old="私は\tわたしは\t0\n帰化\tきか\t0\n犬\tいぬ\t0\n";
+        CorrectionReading r=CorrectionReading.plan(word,"わたしはきかいぬ",SegmentStrip.parseSegments(old));
+        assertNotNull(r);
+        assertEquals(1,r.index);
+        assertEquals("K\tわたしは\t私は\nK\tきかいぬ\t帰化犬\n",r.merge);
+        assertFalse(r.grouped(SegmentStrip.parseSegments(old)));
+        assertTrue(r.grouped(SegmentStrip.parseSegments("私は\tわたしは\n帰化犬\tきかいぬ")));
+        assertEquals("A\tきかい",r.restore);
+        assertEquals(1,r.focus(SegmentStrip.parseSegments("私は\tわたしは\n機会\tきかい"),"私は機会"));
+        assertEquals(-1,r.focus(SegmentStrip.parseSegments("私は\tわたしは\n機会\tきかい"),"私は帰化犬"));
+        assertTrue(r.confirms("私は機械","私は\tわたしは\n機械\tきかい\n"));
+        assertFalse(r.confirms("私は機械","私は\tわたしは\n機械\tきかう\n"));
+        assertFalse(r.confirms("私は機械","私は\tわたしは\n機械\tきかい\njunk"));
+        assertFalse(r.confirms("私は機会","私は\tわたしは\n機械\tきかい\n"));
+        assertNull(CorrectionReading.plan(word,"わたしはきかい",SegmentStrip.parseSegments(old)));
+        assertNull(CorrectionReading.plan(word,"わたしはきかいぬ",SegmentStrip.parseSegments(old.replace("0","1"))));
+        for(String bad:new String[]{"機械","kikai","き\nかい","き\tかい","きかう"}) {
+            QwertyInput.Choice c=new QwertyInput.Choice("聞かう",bad,null,1,true);
+            assertNull(CorrectionReading.plan(c,"きかう",SegmentStrip.parseSegments("聞かう\tきかう")));
+        }
+        for (QwertyInput.Choice c:new QwertyInput.Choice[]{
+                new QwertyInput.Choice("きかう","きかい",null,0,true),
+                new QwertyInput.Choice("きかう","きかい",null,1,false)})
+            assertNull(CorrectionReading.plan(c,"きかう",SegmentStrip.parseSegments("きかう\tきかう")));
+    }
+
+    // The native library is arm64-only. Echo its three MOVE_CURSOR replies through
+    // the actual InputConnection, including the temporary empty preedit.
+    @org.robolectric.annotation.Implements(value=MozkeyBridge.class,isInAndroidSdk=false)
+    public static class ReadingEngine {
+        static int section=-1, focus=-1;
+        static String restore;
+        static boolean aside;
+        @org.robolectric.annotation.Implementation public static boolean isBound(){return true;}
+        @org.robolectric.annotation.Implementation public static boolean requestStash(int i){
+            section=i;
+            return true;
+        }
+        @org.robolectric.annotation.Implementation public static boolean stashed(){return aside;}
+        @org.robolectric.annotation.Implementation public static void requestRestore(String s){
+            restore=s;
+            if (s==null) aside=false;
+        }
+        @org.robolectric.annotation.Implementation public static void requestFocus(int i){focus=i;}
+        @org.robolectric.annotation.Implementation public static String takeCommitSegments(){return "機械\tきかい\n";}
+    }
+
+    private void offerReading() throws Exception {
+        keyboard(true,false);
+        mode(Settings.QWERTY_JA,"suggest");
+        mode(Settings.QWERTY_PAUSE,"650");
+        mode(Settings.QWERTY_LEARN,"off");
+        MozkeyBridge.testSegments="きかう\tきかう\t0\n";
+        SoftCommit.qwertyKey(JAPANESE,false,'u',(char)0);
+        assertTrue(ic.setComposingText("きかう",1));
+        SoftCommit.stockOption("きかう","kikau\tきかい");
+        assertNotNull(SoftCommit.qwertyChoice());
+        ReadingEngine.section=ReadingEngine.focus=-1;
+        ReadingEngine.restore=null;
+        ReadingEngine.aside=false;
+    }
+
+    @Test @org.robolectric.annotation.Config(shadows=ReadingEngine.class)
+    public void thirdRowTapReopensNativeHomophonesBeforeConfirming() throws Exception {
+        offerReading();
+        ime.reply=()->{
+            if (ReadingEngine.section>=0) {
+                assertEquals(0,ReadingEngine.section);
+                ReadingEngine.section=-1;
+                ReadingEngine.aside=true;
+                MozkeyBridge.testSegments="";
+                assertTrue(ic.setComposingText("",1));
+                assertTrue(ic.finishComposingText());
+                assertEquals("きかう",text());
+            } else if (ReadingEngine.restore!=null) {
+                assertEquals("A\tきかい",ReadingEngine.restore);
+                ReadingEngine.restore=null;
+                ReadingEngine.aside=false;
+                MozkeyBridge.testSegments="機会\tきかい\t0\n";
+                assertTrue(ic.setComposingText("機会",1));
+            } else if (ReadingEngine.focus==0) {
+                MozkeyBridge.testSegments="機会\tきかい\t1\n";
+            }
+        };
+        try {
+            pressVisibleForm("きかい","きかい",400);
+            assertEquals("機会",text());
+            assertEquals(0,ReadingEngine.focus);
+            assertEquals("きかい",SegmentStrip.currentReading());
+            assertNull(SoftCommit.qwertyChoice());
+            MozkeyBridge.testSegments="機械\tきかい\t1\n";
+            assertTrue(ic.setComposingText("機械",1)); // native row two
+            SoftCommit.qwertyKey(null,true);
+            assertTrue(ic.commitText("機械",1));
+            assertEquals("機械",text());
+        } finally {
+            MozkeyBridge.testSegments="";
+            ime.reply=null;
+        }
+    }
+
+    @Test @org.robolectric.annotation.Config(shadows=ReadingEngine.class)
+    public void nextTouchCannotBeMistakenForAnEmptyEngineReply() throws Exception {
+        offerReading();
+        try {
+            assertTrue(SoftCommit.qwertySelect(SoftCommit.qwertyChoice(),true));
+            ReadingEngine.aside=true;
+            SoftCommit.newTouch();
+            SoftCommit.qwertyKey(null,false);
+            assertTrue(ic.setComposingText("",1));
+            assertEquals("",text());
+            assertFalse(ReadingEngine.aside);
+            ShadowLooper.idleMainLooper(700,java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertEquals(-1,ReadingEngine.focus);
+            assertNull(ReadingEngine.restore);
+        } finally {
+            MozkeyBridge.testSegments="";
+            ReadingEngine.aside=false;
+        }
+    }
+
+    @Test @org.robolectric.annotation.Config(shadows=ReadingEngine.class)
+    public void twelveKeyUsesItsOwnModeToReopenTheReading() throws Exception {
+        flickBoard(true);
+        mode(Settings.QWERTY_JA,"off");
+        mode(Settings.FLICK_JA,"suggest");
+        try {
+            flickType("ありかとう");
+            assertEquals(1,expectFlick("ありがとう"));
+            MozkeyBridge.testSegments="ありかとう\tありかとう\t0\n";
+            ReadingEngine.aside=false;
+            ReadingEngine.section=ReadingEngine.focus=-1;
+            ReadingEngine.restore=null;
+            ime.reply=()->{
+                if (ReadingEngine.section==0) {
+                    ReadingEngine.section=-1;
+                    ReadingEngine.aside=true;
+                    ic.setComposingText("",1);
+                } else if (ReadingEngine.restore!=null) {
+                    assertEquals("A\tありがとう",ReadingEngine.restore);
+                    ReadingEngine.restore=null;
+                    ReadingEngine.aside=false;
+                    MozkeyBridge.testSegments="ありがとう\tありがとう\t0\n";
+                    ic.setComposingText("ありがとう",1);
+                }
+            };
+            pressVisibleForm("ありがとう","ありがとう",400);
+            assertEquals(0,ReadingEngine.focus);
+            assertEquals("ありがとう",text());
+            assertNull(SoftCommit.qwertyChoice());
+            assertTrue(ic.commitText("有難う",1));
+            assertEquals("有難う",text());
+        } finally {
+            ime.reply=null;
+            MozkeyBridge.testSegments="";
+        }
+    }
+
+    @Test @org.robolectric.annotation.Config(shadows=ReadingEngine.class)
+    public void editorRestartCancelsReopenEvenForIdenticalText() throws Exception {
+        offerReading();
+        try {
+            QwertyInput.Choice choice=SoftCommit.qwertyChoice();
+            assertTrue(SoftCommit.qwertySelect(choice,true));
+            assertEquals(0,ReadingEngine.section);
+            ReadingEngine.aside=true;
+            connection();
+            assertTrue(ic.setComposingText("きかう",1));
+            ShadowLooper.idleMainLooper(700,java.util.concurrent.TimeUnit.MILLISECONDS);
+            assertFalse(ReadingEngine.aside);
+            assertEquals(-1,ReadingEngine.section);
+            assertNull(ReadingEngine.restore);
+            assertEquals(-1,ReadingEngine.focus);
+            assertEquals("きかう",text());
+        } finally {
+            MozkeyBridge.testSegments="";
+        }
     }
 
     @Test public void twoSlipsThroughNineKeysAcrossAllModes() throws Exception {

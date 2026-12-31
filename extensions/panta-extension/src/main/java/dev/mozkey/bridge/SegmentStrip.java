@@ -877,6 +877,14 @@ public final class SegmentStrip {
         main.post(() -> { clearExpiredGlide(); refresh(); });
     }
 
+    // A focus reply can change the candidates without changing the preedit.
+    static void conversionChanged(LiveTyping.Ticket ticket) {
+        Runnable update=()->{ if (ticket.current(service)) refresh(); };
+        main.post(update);
+        main.postDelayed(update,60);
+        main.postDelayed(update,250);
+    }
+
     static void qwertyChanged() {
         main.post(SegmentStrip::render);
     }
@@ -2340,7 +2348,9 @@ public final class SegmentStrip {
                 option.setAutoSizeTextTypeUniformWithConfiguration(11, 17, 1, TypedValue.COMPLEX_UNIT_SP);
             }
             option.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-            option.setContentDescription((index > 0 ? "確定時に補正 " : "そのまま確定 ") + value);
+            option.setContentDescription((index==0 ? "元の入力を選択 " :
+                    CorrectionReading.kana(value.substring(Math.min(c.prefixLength,value.length())))
+                            ? "この読みで変換 " : "補正候補を選択 ") + value);
             option.setSelected(selected);
             option.setTag(c);
             option.setOnTouchListener((v,ev) -> {

@@ -781,39 +781,52 @@ final class QwertyInput {
 
     /** Consume once, then wait for the editor to accept the replacement before learning. */
     Result commit(InputMethodService ime, String written, String value, boolean separator, boolean finishing) {
-        Choice c = pending;
         try {
-            if (field==null || !written.equals(lastDisplay) || !value.startsWith(written) ||
-                    c!=null && !written.equals(c.original)) return null;
-            String mode = mode(ime);
-            if (QwertyCorrection.OFF.equals(mode)) return null;
-            if (KeyErrors.hasNumber(written) && !numbersEnabled(ime)) return null;
-            String tail = value.substring(written.length());
-            if (!tail.isEmpty() && (tail.length() != 1 || " \n　。、!?！？,.".indexOf(tail.charAt(0)) < 0)) return null;
-            boolean boundary = separator || !tail.isEmpty() ||
-                (boundaryUntil > 0 && SystemClock.uptimeMillis() <= boundaryUntil);
-            boolean manual=c!=null && c.explicit;
-            if (finishing && !manual && !boundary) return null; // e.g. focus loss
-            boolean auto=c!=null && !manual && c.selected && boundary && QwertyCorrection.AUTO.equals(mode);
-            String result=manual || auto ? c.at(c.index) : written;
-            String chosen=manual ? (c.selected ? result : c.replacement) : null;
-            QwertyLearning.Update learn=null;
-            if (!auto && !automaticGlide && alphabet==null) {
-                if(flick && gridTask!=null && gridTask.weakSplit!=null &&
-                        result.startsWith(gridTask.weakSplit.prefix))this.tail=gridTask.weakSplit;
-                if (this.tail!=null && manual && this.tail.whole.equals(lastReading) &&
-                        result.startsWith(this.tail.prefix) && chosen.startsWith(this.tail.prefix)) {
-                    int start=this.tail.prefix.length();
-                    learn=QwertyLearning.prepare(ime,model,language,this.tail.surface,
-                            this.tail.reading,result.substring(start),null,chosen.substring(start),false,flick);
-                } else if (this.tail==null || !manual && segments!=null && segments.size()>1) {
-                    learn=QwertyLearning.prepare(ime,model,language,written,
-                            lastReading,result,segments,chosen,glideReading!=null,flick);
-                }
-            }
-            return new Result(result+tail,learn,field);
+            return prepare(ime,written,value,separator,finishing);
         } finally {
             clear();
         }
+    }
+
+    CorrectionReading conversion(InputMethodService ime) {
+        if (language!=Language.JAPANESE || pending==null || !pending.selected || !pending.explicit
+                || QwertyCorrection.OFF.equals(mode(ime)) || !MozkeyBridge.isBound()
+                || MozkeyBridge.cursorInside() || MozkeyBridge.temporaryAscii()) return null;
+        return CorrectionReading.plan(pending,lastReading,SegmentStrip.parseSegments(MozkeyBridge.segments()));
+    }
+
+    // Save only a provisional learning update when reopening a reading. Application
+    // still requires a matching native commit and a successful write to the editor.
+    Result prepare(InputMethodService ime, String written, String value, boolean separator, boolean finishing) {
+        Choice c = pending;
+        if (field==null || !written.equals(lastDisplay) || !value.startsWith(written) ||
+                c!=null && !written.equals(c.original)) return null;
+        String mode = mode(ime);
+        if (QwertyCorrection.OFF.equals(mode)) return null;
+        if (KeyErrors.hasNumber(written) && !numbersEnabled(ime)) return null;
+        String tail = value.substring(written.length());
+        if (!tail.isEmpty() && (tail.length() != 1 || " \n　。、!?！？,.".indexOf(tail.charAt(0)) < 0)) return null;
+        boolean boundary = separator || !tail.isEmpty() ||
+            (boundaryUntil > 0 && SystemClock.uptimeMillis() <= boundaryUntil);
+        boolean manual=c!=null && c.explicit;
+        if (finishing && !manual && !boundary) return null; // e.g. focus loss
+        boolean auto=c!=null && !manual && c.selected && boundary && QwertyCorrection.AUTO.equals(mode);
+        String result=manual || auto ? c.at(c.index) : written;
+        String chosen=manual ? (c.selected ? result : c.replacement) : null;
+        QwertyLearning.Update learn=null;
+        if (!auto && !automaticGlide && alphabet==null) {
+            if(flick && gridTask!=null && gridTask.weakSplit!=null &&
+                    result.startsWith(gridTask.weakSplit.prefix))this.tail=gridTask.weakSplit;
+            if (this.tail!=null && manual && this.tail.whole.equals(lastReading) &&
+                    result.startsWith(this.tail.prefix) && chosen.startsWith(this.tail.prefix)) {
+                int start=this.tail.prefix.length();
+                learn=QwertyLearning.prepare(ime,model,language,this.tail.surface,
+                        this.tail.reading,result.substring(start),null,chosen.substring(start),false,flick);
+            } else if (this.tail==null || !manual && segments!=null && segments.size()>1) {
+                learn=QwertyLearning.prepare(ime,model,language,written,
+                        lastReading,result,segments,chosen,glideReading!=null,flick);
+            }
+        }
+        return new Result(result+tail,learn,field);
     }
 }
