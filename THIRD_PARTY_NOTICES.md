@@ -1053,3 +1053,11 @@ SOFTWARE.
 - **Morphe (`app.morphe.patches` / `morphe-patcher`)**: https://github.com/MorpheApp — GNU General Public License v3.0
 - **Google Gson (`com.google.code.gson:gson`)**: https://github.com/google/gson — Apache License 2.0
 - **smali / dexlib2 (`com.android.tools.smali`)**: https://github.com/google/smali — BSD 3-Clause License
+
+## 11. Regional kana expressions (Mesh)
+
+国立国語研究所『方言談話資料』全10巻, [text files](https://mmsrv.ninjal.ac.jp/hogendanwa_siryo/index.html), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The SPOKEN list in RegionalExpansion.java contains a selection of repeated
+tokens with transcription marks removed and kana normalized to hiragana.
+The selection, additional expressions and correction rules are our modifications.
+No recordings, complete transcripts or speaker information are included.

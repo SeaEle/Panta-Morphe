@@ -71,6 +71,8 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
         super.onCreate(state);
         c = new Palette(this);
         prefs = Settings.prefs(this);
+        Settings.migrateEnter(prefs);
+        QwertyLearning.init(this);
         Window w = getWindow();
         w.setBackgroundDrawable(new ColorDrawable(c.background));
         setContentView(build());
@@ -225,9 +227,10 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
                 && Settings.MELTYPE_AUTO_DETECT.equals(s.items.get(0).key);
             boolean isWord = !s.items.isEmpty()
                 && Settings.WORD_REGISTER.equals(s.items.get(0).key);
+            boolean correction = !s.items.isEmpty() && Settings.QWERTY_LEARN.equals(s.items.get(0).key);
             // The button that offered words by itself is off (WordOffer.AUTO), and its settings.
             for (int i = 0; i < (isWord ? 0 : s.items.size()); i++) {
-                boolean isLast = !isMeltype && !isWord
+                boolean isLast = !isMeltype && !isWord && !correction
                     && !Settings.TAP_FIX.equals(s.items.get(0).key) && i == s.items.size() - 1;
                 View row = row(s.items.get(i), i == 0, isLast);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -253,6 +256,23 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
                 lp.setMargins(dp(16), dp(2), dp(16), 0);
                 list.addView(forget, lp);
+            }
+            if (correction) {
+                View learnRow=dataRow("補正の学習データを管理",false,true,v -> showCorrectionData());
+                TextView summary=(TextView)learnRow.getTag();
+                Runnable update=new Runnable() {
+                    @Override public void run() {
+                        summary.removeCallbacks(this);
+                        if (isFinishing() || isDestroyed()) return;
+                        summary.setText(QwertyLearning.summary(SettingsActivity.this));
+                        if (QwertyLearning.busy()) summary.postDelayed(this,300);
+                    }
+                };
+                refreshers.add(update);
+                update.run();
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+                lp.setMargins(dp(16),dp(2),dp(16),0);
+                list.addView(learnRow,lp);
             }
             if (isWord) {
                 View wordRow = dataRow("登録した単語", true, true, v -> showWordsDialog());
@@ -340,6 +360,29 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
             });
         }
         d.button("閉じる", d::dismissAnimated);
+        d.show();
+    }
+
+    private void showCorrectionData() {
+        Sheet d=new Sheet("補正の学習データ");
+        d.note(QwertyLearning.summary(this));
+        d.note("QWERTYと12キーは確定した単語を共有します。打ち間違いの癖は配列別に扱います。ここで削除すると両方の補正学習が消えます。");
+        d.note("12キー用の辞書と候補選別モデルは約 "+Math.round((FlickKanaData.BYTES+FlickLatinData.BYTES+FlickRank.BYTES)/1000f)+" KB です。");
+        d.note("地域表現の一部は国立国語研究所『方言談話資料』全10巻の文字資料から抽出し、ひらがなに正規化しました。地域による優先順位はありません。\nhttps://mmsrv.ninjal.ac.jp/hogendanwa_siryo/index.html\nCC BY 4.0 https://creativecommons.org/licenses/by/4.0/");
+        d.note("ローマ字補正モデルは標準 "+Math.round(RomanWeights.BYTES/1000f)+" KB、軽量 "+
+                Math.round(RomanLiteWeights.BYTES/1000f)+" KB、大型 "+
+                Math.round(RomanLargeWeights.BYTES/1000f)+" KB です。索引を含めた内蔵データは "+
+                Math.round(RomanNet.BUILT_IN_BYTES/1000f)+" KB で、上限は 1 GB です。");
+        d.note("確定した単語の使用回数と、手動で選んだ補正を端末内で暗号化して保存します。元の表記を選ぶと、その入力の自動補正を控えます。");
+        d.note("個人学習の上限は一時領域を含めて 1 GB です。上限に近づくと新しい学習を止め、学習済みの語だけを使います。「学習」や「入力履歴から予測」をオフにすると、この機能も停止します。");
+        d.button("すべて削除",() -> {
+            d.dismissAnimated();
+            askDelete("補正で学習した単語と選択をすべて削除しますか？", () ->
+                QwertyLearning.erase(this,() -> {
+                    if (!isFinishing() && !isDestroyed()) for (Runnable r:refreshers) r.run();
+                }));
+        });
+        d.button("閉じる",d::dismissAnimated);
         d.show();
     }
 
@@ -676,7 +719,11 @@ public final class SettingsActivity extends Activity implements DataJobs.Watcher
             d.option(item.labels[i], radio, () -> {
                 for (int j = 0; j < marks.size(); j++) marks.get(j).set(j == which, true);
                 if (item == Settings.MODE) setMode(item.values[which]);
-                else prefs.edit().putString(item.key, item.values[which]).apply();
+                else {
+                    prefs.edit().putString(item.key, item.values[which]).apply();
+                    if (Settings.QWERTY_LEARN.equals(item.key) || item.key.equals("history_learning_level"))
+                        QwertyLearning.init(this);
+                }
                 d.content.postDelayed(d::dismissAnimated, 220);
             });
         }

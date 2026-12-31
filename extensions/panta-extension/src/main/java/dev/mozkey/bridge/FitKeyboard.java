@@ -621,6 +621,8 @@ final class FitKeyboard {
         float gx, gy;           // the grid key's middle, in the frame
         float per;              // px of the frame for one unit
         int dir = -1;
+        int edge = -1, hint;
+        float u,v,traceX,traceY;
         boolean mine;           // measuring or adjusting
     }
 
@@ -652,6 +654,8 @@ final class FitKeyboard {
             return n;
         }
         n.key = FitShape.hit(drawn, u, v);
+        n.u=u;n.v=v;
+        if(n.key<FitShape.KANA)n.edge=FlickEvidence.fittedEdge(drawn,n.key,u,v);
         RectF r = flat[n.key];
         n.gx = g[0] + r.centerX() * g[2];
         n.gy = g[1] + r.centerY() * g[2];
@@ -670,6 +674,9 @@ final class FitKeyboard {
         c.y = y;
         if (f == null || f.key < 0) return;
         float dx = x - f.x, dy = y - f.y;
+        if(f.key<FitShape.KANA && frame!=null && frame.tracing()){
+            f.traceX=f.u+dx/f.per;f.traceY=f.v+dy/f.per;
+        }
         if (f.key >= FitShape.KANA) {  // Gboard's own keys: the finger as it moves
             c.x = f.gx + dx;
             c.y = f.gy + dy;
@@ -677,6 +684,7 @@ final class FitKeyboard {
         }
         float len = (float) Math.hypot(dx, dy);
         f.dir = len < FLICK * f.per ? -1 : FitShape.pick(shape[f.key], FitShape.angle(dx, dy));
+        f.hint=FlickEvidence.fittedStroke(f.key,f.edge,shape[f.key],f.dir,dx,dy,FLICK*f.per);
         c.x = f.gx;
         c.y = f.gy;
         if (f.dir < 0) return;
@@ -684,6 +692,28 @@ final class FitKeyboard {
         float far = Math.max(len, dp(36));  // Gboard's own flick begins at about 18dp
         c.x += (float) Math.cos(a) * far;
         c.y += (float) Math.sin(a) * far;
+    }
+
+    // A shaped keyboard projects the press to the centre of the flat key.
+    // Share just the likely alternative, never its original coordinates.
+    static int flickHint(int key){
+        if(grid==null || host!=null || held.size()!=1)return 0;
+        Finger f=held.values().iterator().next();
+        return f.key==key?f.hint:0;
+    }
+
+    // For a long group trace, the flat flick sent to Gboard has already
+    // discarded the later key crossings. Recover them from the drawn layout.
+    static boolean tracePoint(FlickTrail.Path path){
+        if(grid==null || host!=null || held.size()!=1)return false;
+        Finger f=held.values().iterator().next();
+        if(f.key!=path.first || drawn==null)return false;
+        int k=FitShape.hit(drawn,f.traceX,f.traceY);
+        if(k>=FitShape.KANA){path.add(-2,-2);return true;}
+        FitShape.Key q=drawn[k];
+        path.add(k%3+(f.traceX-q.x)/Math.max(1,q.w+FitShape.GAP),
+                 k/3+(f.traceY-q.y)/Math.max(1,q.h+FitShape.GAP));
+        return true;
     }
 
     /** A touch in the frame while the keys are shaped. */

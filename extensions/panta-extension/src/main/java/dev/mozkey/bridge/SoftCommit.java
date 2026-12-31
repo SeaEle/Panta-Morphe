@@ -1,6 +1,7 @@
 package dev.mozkey.bridge;
 
 import android.util.Log;
+import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputConnectionWrapper;
 import java.util.ArrayDeque;
@@ -85,6 +86,148 @@ public final class SoftCommit extends InputConnectionWrapper {
     }
 
     private final InputConnection target;
+    private final QwertyInput qwerty = new QwertyInput();
+
+    // Only this IME's key view may give a transient edge hint. No coordinates.
+    static void qwertyKey(QwertyCorrection.Language language, boolean separator) {
+        qwertyKey(language,separator,(char)0,(char)0);
+    }
+
+    static void qwertyKey(QwertyCorrection.Language language,boolean separator,char primary,char edge) {
+        if(language==QwertyCorrection.Language.JAPANESE && primary>='a' && primary<='z')
+            LiveTyping.tap(SegmentStrip.service());
+        else if(language!=null)LiveTyping.leave();
+        else if(separator)LiveTyping.invalidate();
+        synchronized (LOCK) {
+            SoftCommit sc = current;
+            if (sc == null) return;
+            boolean redraw = sc.qwerty.choice() != null;
+            if (sc.inlineEditor || sc.native_ || (language == null && !separator)) sc.qwerty.clear();
+            else sc.qwerty.key(SegmentStrip.service(),language,separator,primary,edge);
+            if (redraw && sc.qwerty.choice() == null) SegmentStrip.qwertyChanged();
+        }
+    }
+
+    static void qwertyAlphabetPage() {
+        LiveTyping.leave();
+        synchronized (LOCK) {
+            SoftCommit sc=current;
+            if(sc==null)return;
+            boolean redraw=sc.qwerty.choice()!=null;
+            if(sc.inlineEditor || !sc.atWordEnd())sc.qwerty.clear();
+            else sc.qwerty.alphabetPage(SegmentStrip.service(),sc.written);
+            if(redraw)SegmentStrip.qwertyChanged();
+        }
+    }
+
+    static void flickKey(QwertyCorrection.Language language) {
+        LiveTyping.leave();
+        synchronized (LOCK) {
+            SoftCommit sc=current;
+            if(sc==null)return;
+            boolean redraw=sc.qwerty.choice()!=null;
+            if(sc.inlineEditor || sc.native_)sc.qwerty.clear();
+            else sc.qwerty.flickKey(SegmentStrip.service(),language);
+            if(redraw)SegmentStrip.qwertyChanged();
+        }
+    }
+
+    static void flickStroke(int stroke) {
+        synchronized (LOCK) {
+            if(current!=null)current.qwerty.stroke(SegmentStrip.service(),stroke);
+        }
+    }
+
+    static void flickResult(FlickTask ticket,QwertyCorrection.Match match) {
+        synchronized (LOCK) {
+            if(current!=null && current.atWordEnd() &&
+                    current.qwerty.flickResult(SegmentStrip.service(),current.written,ticket,match))
+                SegmentStrip.qwertyChanged();
+        }
+    }
+
+    static void qwertyGlide(String expected, QwertyCorrection.Match proposal) {
+        qwertyGlide(expected,proposal,false,"");
+    }
+
+    static void qwertyGlide(String expected,QwertyCorrection.Match proposal,boolean automatic,String prefix) {
+        qwertyGlide(expected,proposal,automatic,prefix,-1);
+    }
+
+    static void qwertyGlide(String expected,QwertyCorrection.Match proposal,boolean automatic,String prefix,long guard) {
+        synchronized (LOCK) {
+            if (current == null || current.inlineEditor || current.native_) return;
+            current.qwerty.glide(SegmentStrip.service(),expected,proposal,automatic,prefix,guard);
+        }
+    }
+
+    private boolean atWordEnd() {
+        return this == current && !native_ && start >= 0 && !written.isEmpty()
+            && cursorNow() == start + written.length() && !passThroughInline();
+    }
+
+    static QwertyInput.Choice qwertyChoice() {
+        synchronized (LOCK) {
+            if (current == null || current.qwerty.choice() == null || !current.atWordEnd()) return null;
+            return current.qwerty.visible(SegmentStrip.service(), current.written);
+        }
+    }
+
+    static void qwertySupplement(QwertyInput.Supplement ticket,QwertyCorrection.Match result) {
+        synchronized (LOCK) {
+            if (!ticket.cancelled && current!=null && current.atWordEnd() &&
+                    current.qwerty.supplement(SegmentStrip.service(),current.written,ticket,result))
+                SegmentStrip.qwertyChanged();
+        }
+    }
+
+    static void qwertyArchived(Object ticket, QwertyCorrection.Match result) {
+        synchronized (LOCK) {
+            if (current!=null && current.atWordEnd() &&
+                    current.qwerty.archived(SegmentStrip.service(),current.written,ticket,result))
+                SegmentStrip.qwertyChanged();
+        }
+    }
+
+    static void stockOption(String reading,String response) {
+        synchronized (LOCK) {
+            if(current!=null && current.atWordEnd() &&
+                    current.qwerty.stockOption(SegmentStrip.service(),current.written,reading,response))
+                SegmentStrip.qwertyChanged();
+        }
+    }
+
+    static boolean qwertySelect(QwertyInput.Choice choice, boolean replace) {
+        return qwertySelect(choice, replace ? 1 : 0);
+    }
+
+    static boolean qwertySelect(QwertyInput.Choice choice, int index) {
+        synchronized (LOCK) {
+            if (choice == null || qwertyChoice() == null || !current.qwerty.select(choice, index)) return false;
+            LiveTyping.invalidate();
+            SegmentStrip.qwertyChanged();
+            return true;
+        }
+    }
+
+    // A live conversion can already show kanji. Only propose its kana reading on an
+    // exact match to the current composition, and never apply that change automatically.
+    static void qwertyReading(String value, String reading) {
+        synchronized (LOCK) {
+            SoftCommit sc = current;
+            if (sc == null || !sc.atWordEnd() || !sc.written.equals(value) || reading.equals(value)) return;
+            sc.qwerty.compose(SegmentStrip.service(), value, reading, true);
+        }
+    }
+    static void qwertySegments(String value,String reading,java.util.List<String[]> parts,boolean picked) {
+        synchronized (LOCK) {
+            SoftCommit sc=current;
+            if (sc==null || !sc.atWordEnd() || !sc.written.equals(value)) return;
+            if (!picked && !reading.equals(value))
+                sc.qwerty.compose(SegmentStrip.service(),value,reading,true,parts);
+            sc.qwerty.segments(value,reading,parts,picked);
+        }
+    }
     /** True when target is an in-process EditText connection (e.g. Gboard Translate / search box). */
     private final boolean inlineEditor;
 
@@ -125,6 +268,8 @@ public final class SoftCommit extends InputConnectionWrapper {
         if (exposing) return ic;
         synchronized (LOCK) {
             if (ic != currentTarget) {
+                LiveTyping.end();
+                if (current != null) current.qwerty.clear();
                 // Another editor (or the same one restarted): any open sentence belongs to the old one.
                 if (current != null && current.start >= 0) SegmentStrip.onSentenceClosed();
                 currentTarget = ic;
@@ -309,6 +454,10 @@ public final class SoftCommit extends InputConnectionWrapper {
                 return start;
             }
         }
+        if (start >= 0 && (ss != se || ss != start + written.length())) {
+            qwerty.clear();
+            SegmentStrip.qwertyChanged();
+        }
         // A tap inside the open sentence: keep it open. Gboard sees the cursor inside its
         // composing range and moves the engine's cursor there (mozcjni.cc maps the offset), so
         // typing inserts at that point and the whole sentence stays rewritable.
@@ -450,6 +599,8 @@ public final class SoftCommit extends InputConnectionWrapper {
     @Override
     public boolean setComposingText(CharSequence text, int newCursorPosition) {
         synchronized (LOCK) {
+            if (erasedEcho(text)) return true;
+            if (start >= 0 || text != null && text.length() > 0) eraseVersion++;
             d("setComposingText '" + text + "' " + newCursorPosition + " start=" + start
                 + " written='" + written + "' sel=" + selStart + " native=" + native_);
             if (passThroughInline()) {
@@ -527,12 +678,16 @@ public final class SoftCommit extends InputConnectionWrapper {
                 super.deleteSurroundingText(1, 0);
             }
             if (t.isEmpty()) {
+                qwerty.clear();
                 start = -1;
                 written = "";
                 if (beforeSentence != null) WordOffer.sentenceDropped();
                 SegmentStrip.onSentenceClosed();
             } else {
                 written = t;
+                if (newCursorPosition == 1 && atWordEnd())
+                    qwerty.compose(SegmentStrip.service(), t, t, false);
+                else qwerty.clear();
                 SegmentStrip.onSentenceChanged();
             }
             return true;
@@ -542,6 +697,11 @@ public final class SoftCommit extends InputConnectionWrapper {
     @Override
     public boolean commitText(CharSequence text, int newCursorPosition) {
         synchronized (LOCK) {
+            if (erasedEcho(text)) {
+                dropCommitMarks();
+                return true;
+            }
+            if (start >= 0 || text != null && text.length() > 0) eraseVersion++;
             d("commitText '" + text + "' start=" + start + " native=" + native_);
             // Asked every time: the engine waits for this commit.
             if (MozkeyBridge.takeHead(text)) return commitHead(text.toString());
@@ -575,6 +735,19 @@ public final class SoftCommit extends InputConnectionWrapper {
                 || (enter && Settings.ENTER_NEWLINE.equals(enterMode()));
             // Taken by every commit: left over, it would move the cursor (or delete) at a later one.
             int edge = MozkeyBridge.takeEdgeMove();
+            QwertyInput.Result correction=null;
+            String proof=null;
+            if (text != null && newCursorPosition == 1 && edge == 0 && commitCursor < 0 &&
+                    atWordEnd()) {
+                String original = text.toString();
+                String draft=original;
+                if(!original.equals(written) && qwerty.awaitingChoice(SegmentStrip.service(),written,enter || space)){
+                    proof=MozkeyBridge.takeCommitSegments();
+                    if(qwerty.sameNativeCommit(original,proof))draft=written;
+                }
+                correction = qwerty.commit(SegmentStrip.service(), written, draft, enter || space, false);
+                if (correction!=null && !original.equals(correction.value)) text=correction.value;
+            } else qwerty.clear();
             boolean ok;
             int left = from(text == null ? 0 : text.length());  // where the cursor goes
             boolean still = false;  // nothing the editor will report
@@ -600,7 +773,8 @@ public final class SoftCommit extends InputConnectionWrapper {
                     && cursor < start + written.length() && committed.equals(written) ? cursor : -1;
                 still = committed.equals(written) && !waiting();
                 sentenceLeft();
-                replace(committed, newCursorPosition, false);
+                boolean accepted=replace(committed, newCursorPosition, false);
+                if (accepted && correction!=null) correction.applied();
                 int spaceIdx = committed.length();
                 if (enterAt >= 0) {
                     d((space ? "space" : swipeEnter ? "enter swipe" : "enter")
@@ -628,7 +802,8 @@ public final class SoftCommit extends InputConnectionWrapper {
                 written = "";
                 ok = true;
                 if (beforeSentence != null) {
-                    WordOffer.sentenceFixed(beforeSentence, afterSentence, committed, MozkeyBridge.takeCommitSegments(),
+                    WordOffer.sentenceFixed(beforeSentence, afterSentence, committed,
+                        proof!=null ? proof : MozkeyBridge.takeCommitSegments(),
                         sendNewline ? "\n" : space ? (meltypeEn ? " " : spaceAfter(spacePrev)) : "");
                 }
                 SegmentStrip.onSentenceClosed();
@@ -796,6 +971,175 @@ public final class SoftCommit extends InputConnectionWrapper {
         return waiting() ? placed : selStart == selEnd ? selStart : -1;
     }
 
+    /** Gesture state lives on the active frame, never in preferences or learning. */
+    static final class EraseSession {
+        final boolean keypad;
+        final int version, fieldId, inputType;
+        final EditorInfo field;
+        int cursor, next;
+        int[] lengths;
+        String remaining, right;
+        EraseSession(EditorInfo field,int version,int cursor,boolean keypad) {
+            this.keypad=keypad;
+            this.field=field;
+            this.fieldId=field.fieldId;
+            this.inputType=field.inputType;
+            this.version=version;
+            this.cursor=cursor;
+        }
+    }
+
+    private int eraseVersion;
+    private int droppedLength, droppedHash;
+    private long droppedUntil;
+    private static int dropTicket;
+
+    // Do not retain another copy of a discarded sentence. Reject a delayed
+    // echo from the preceding conversion only until the next real keystroke.
+    private boolean erasedEcho(CharSequence text) {
+        return droppedLength>0 && start<0 && text!=null && text.length()==droppedLength &&
+                android.os.SystemClock.uptimeMillis()<=droppedUntil &&
+                text.toString().hashCode()==droppedHash;
+    }
+
+    static void newTouch() {
+        LiveTyping.invalidate();
+        synchronized(LOCK) {
+            if(current!=null && current.droppedLength>0)current.forgetDrop();
+        }
+    }
+
+    private void forgetDrop() {
+        droppedLength=droppedHash=0;
+        droppedUntil=0;
+    }
+
+    private boolean erasable() {
+        return current==this && !native_ && !passThroughInline() && !WordOffer.capturing() &&
+                (start<0 ? selStart==selEnd : atWordEnd());
+    }
+
+    EraseSession armErase(boolean keypad) {
+        synchronized(LOCK) {
+            android.inputmethodservice.InputMethodService ime=SegmentStrip.service();
+            if(!erasable() || ime==null)return null;
+            EditorInfo field=ime.getCurrentInputEditorInfo();
+            if(!QwertyInput.safe(field))return null;
+            return new EraseSession(field,eraseVersion,start>=0?cursorNow():from(0),keypad);
+        }
+    }
+
+    boolean samePress(android.inputmethodservice.InputMethodService ime,EraseSession s) {
+        synchronized(LOCK) { return validErase(ime,s); }
+    }
+
+    // Share the field/cursor revision guard with delete gestures, without
+    // requesting surrounding text or allowing an active composition to change.
+    boolean acceptsTrail(android.inputmethodservice.InputMethodService ime,EraseSession s){
+        synchronized(LOCK){
+            return s!=null && s.cursor!=UNKNOWN && start<0 && written.isEmpty() &&
+                    validErase(ime,s) && QwertyInput.available(ime) &&
+                    SegmentStrip.currentReading().isEmpty();
+        }
+    }
+    boolean insertTrail(android.inputmethodservice.InputMethodService ime,EraseSession s,String value){
+        synchronized(LOCK){
+            if(!acceptsTrail(ime,s) || value==null || value.isEmpty())return false;
+            qwerty.clear();
+            return commitText(value,1);
+        }
+    }
+
+    private boolean validErase(android.inputmethodservice.InputMethodService ime,EraseSession s) {
+        if(ime==null || ime!=SegmentStrip.service() || s==null || s.version!=eraseVersion ||
+                ime.getCurrentInputEditorInfo()!=s.field || s.field.fieldId!=s.fieldId || s.field.inputType!=s.inputType ||
+                !QwertyInput.safe(s.field) || !erasable() || ime.getCurrentInputConnection()!=this)return false;
+        int cursor=start>=0?cursorNow():from(0);
+        return cursor==UNKNOWN || s.cursor==UNKNOWN || s.cursor==cursor;
+    }
+
+    /** One bounded read and at most one deletion per movement, even if several
+     * thresholds were delivered in the same MotionEvent. No timed repeats. */
+    int erase(android.inputmethodservice.InputMethodService ime,EraseSession s,int steps) {
+        synchronized(LOCK) {
+            if(steps<1 || !validErase(ime,s))return 0;
+        }
+        EraseWindow w=EraseWindow.read(target);
+        if(w==null || w.left.isEmpty())return 0;
+        int cursor=w.cursor<0?s.cursor:w.cursor;
+        if(cursor!=UNKNOWN && (cursor<w.left.length() || s.cursor!=UNKNOWN && s.cursor!=cursor))return 0;
+        boolean clipped=cursor==UNKNOWN ? w.left.length()==PhraseBreaks.WINDOW : cursor>w.left.length();
+        String composing;
+        synchronized(LOCK) {
+            if(!validErase(ime,s))return 0;
+            composing=start<0?"":written;
+        }
+        if(s.lengths==null) {
+            s.lengths=PhraseBreaks.plan(w.left,w.right,clipped,composing,
+                    composing.isEmpty()?null:SegmentStrip.shown());
+            s.remaining=w.left;
+            s.right=w.right;
+        } else if(!w.left.endsWith(s.remaining) || !w.right.equals(s.right) ||
+                !clipped && !s.remaining.equals(w.left) && cursor==UNKNOWN)return 0;
+        int chars=0,n=0;
+        while(n<steps && s.next+n<s.lengths.length && s.lengths[s.next+n]>0)
+            chars+=s.lengths[s.next+n++];
+        if(chars<1 || chars>s.remaining.length())return 0;
+        int at=cursor==UNKNOWN?UNKNOWN:cursor-chars;
+        int activeStart;
+        // A direct surrounding-text deletion does not touch the right side
+        // of an empty bracket pair. It must not pass through autocorrection.
+        target.beginBatchEdit();
+        try {
+            synchronized(LOCK) {
+                if(!validErase(ime,s) || !written.equals(composing) || !PhraseSwipe.allowed(ime,s.keypad))return 0;
+                activeStart=start;
+                if(!super.deleteSurroundingText(chars,0))return 0;
+                s.next+=n;
+                s.remaining=s.remaining.substring(0,s.remaining.length()-chars);
+                s.cursor=at;
+                qwerty.clear();
+                if(activeStart>=0) {
+                    if(waiting())sentenceLeft();
+                    droppedLength=composing.length();
+                    droppedHash=composing.hashCode();
+                    droppedUntil=android.os.SystemClock.uptimeMillis()+500;
+                    long expires=droppedUntil;
+                    MAIN.postDelayed(()->{
+                        synchronized(LOCK) { if(droppedUntil==expires)forgetDrop(); }
+                    },500);
+                    beforeSentence=null;
+                    afterSentence="";
+                    start=-1;
+                    written="";
+                    closedText="";
+                    expected.clear();
+                    SegmentStrip.onSentenceErased();
+                }
+                edited(at);
+                if(at!=UNKNOWN)selStart=selEnd=placed=at;
+            }
+        } finally {
+            target.endBatchEdit();
+        }
+        if(activeStart>=0 && MozkeyBridge.isBound() && ime==SegmentStrip.service() &&
+                ime.getCurrentInputConnection()==this && !WordOffer.capturing()) {
+            int end=activeStart+composing.length(), ticket=++dropTicket;
+            MozkeyBridge.requestDrop(true);
+            synthetic=true;
+            try {
+                ime.onUpdateSelection(end,end,activeStart,activeStart,activeStart,end);
+            } finally {
+                synthetic=false;
+                MAIN.postDelayed(()->{
+                    if(ticket==dropTicket && !WordOffer.capturing())MozkeyBridge.requestDrop(false);
+                },500);
+            }
+        }
+        SegmentStrip.qwertyChanged();
+        return n;
+    }
+
     /** MozkeyBridge.takeEdgeMove(): Backspace, not an arrow, fixed the sentence at its head. */
     private static final int BACKSPACE_OUT = 2;
 
@@ -861,6 +1205,8 @@ public final class SoftCommit extends InputConnectionWrapper {
     @Override
     public boolean deleteSurroundingText(int before, int after) {
         synchronized (LOCK) {
+            eraseVersion++;
+            qwerty.clear();
             if (WordOffer.capturing()) {
                 WordOffer.captureDelete(before == 0 && after > 0);
                 return true;
@@ -878,6 +1224,9 @@ public final class SoftCommit extends InputConnectionWrapper {
     @Override
     public boolean sendKeyEvent(android.view.KeyEvent e) {
         synchronized (LOCK) {
+            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) eraseVersion++;
+            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN &&
+                    e.getKeyCode() == android.view.KeyEvent.KEYCODE_DEL) qwerty.clear();
             if (WordOffer.capturing()) {
                 if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) {
                     int k = e.getKeyCode();
@@ -995,6 +1344,7 @@ public final class SoftCommit extends InputConnectionWrapper {
 
     @Override
     public boolean deleteSurroundingTextInCodePoints(int before, int after) {
+        synchronized (LOCK) { eraseVersion++; }
         if (!forFields()) return super.deleteSurroundingTextInCodePoints(before, after);
         WordOffer.captureDelete(before == 0 && after > 0);
         return true;
@@ -1003,6 +1353,7 @@ public final class SoftCommit extends InputConnectionWrapper {
     @Override
     public boolean replaceText(int s, int e, CharSequence text, int newCursorPosition,
                                android.view.inputmethod.TextAttribute attr) {
+        synchronized (LOCK) { eraseVersion++; }
         return forFields() || super.replaceText(s, e, text, newCursorPosition, attr);
     }
 
@@ -1204,6 +1555,14 @@ public final class SoftCommit extends InputConnectionWrapper {
     @Override
     public boolean finishComposingText() {
         synchronized (LOCK) {
+            if (start >= 0 || native_) eraseVersion++;
+            if (atWordEnd() && !WordOffer.capturing()) {
+                QwertyInput.Result result=qwerty.commit(SegmentStrip.service(),written,written,false,true);
+                if (result!=null && (result.value.equals(written) || replace(result.value,1,false))) {
+                    written=result.value;
+                    result.applied();
+                }
+            } else qwerty.clear();
             if (passThroughInline()) {
                 if (start >= 0) {
                     start = -1;
@@ -1239,6 +1598,8 @@ public final class SoftCommit extends InputConnectionWrapper {
     @Override
     public boolean setSelection(int s, int e) {
         synchronized (LOCK) {
+            if (s != e || s != from(0)) eraseVersion++;
+            if (start >= 0 && (s != e || s != start + written.length())) qwerty.clear();
             if (WordOffer.capturing()) {
                 if (s == e) WordOffer.captureSelection(s, selStart);
                 return true;
@@ -1276,6 +1637,8 @@ public final class SoftCommit extends InputConnectionWrapper {
     @Override
     public boolean setComposingRegion(int s, int e) {
         synchronized (LOCK) {
+            eraseVersion++;
+            qwerty.clear();
             if (WordOffer.capturing()) return true;
             start = -1;
             written = "";
@@ -1427,6 +1790,7 @@ public final class SoftCommit extends InputConnectionWrapper {
         synchronized (LOCK) {
             SoftCommit sc = current;
             if (sc == null || sc.native_ || sc.start < 0) return;
+            sc.qwerty.clear();
             if (!text.equals(sc.written)) sc.replace(text, 1, false);
             sc.start = -1;
             sc.written = "";
@@ -1620,7 +1984,8 @@ public final class SoftCommit extends InputConnectionWrapper {
     }
 
     /** Replaces [start, start + written) with t as committed text. Runs under LOCK. */
-    private void replace(String t, int newCursorPosition, boolean stillComposing) {
+    private boolean replace(String t, int newCursorPosition, boolean stillComposing) {
+        boolean accepted=true;
         int end = start + written.length();
         int cursor = newCursorPosition > 0
             ? start + t.length() + newCursorPosition - 1
@@ -1637,7 +2002,7 @@ public final class SoftCommit extends InputConnectionWrapper {
             // editor reports no selection for it, and an entry waiting for one would make the
             // user's own cursor moves look like late reports of ours (stale) for 3 s.
             d("same text and cursor: no rewrite");
-            return;
+            return true;
         }
         if (stillComposing && t.equals(written) && cursor >= start && cursor <= end) {
             // Text unchanged, only the cursor moved (e.g. arrow keys in three-layer):
@@ -1646,7 +2011,7 @@ public final class SoftCommit extends InputConnectionWrapper {
             d("same text, move cursor " + selStart + " -> " + cursor);
             ownSelection(cursor, cursor);
             while (expected.size() > 32) expected.pollFirst();
-            return;
+            return true;
         }
         int same = 0;
         int suf = 0;
@@ -1667,7 +2032,7 @@ public final class SoftCommit extends InputConnectionWrapper {
         super.beginBatchEdit();
         try {
             if (written.isEmpty()) {
-                super.commitText(t, newCursorPosition);
+                accepted=super.commitText(t, newCursorPosition);
             } else if (useDiff) {
                 int diffStart = start + same;
                 int diffEnd = end - suf;
@@ -1679,23 +2044,23 @@ public final class SoftCommit extends InputConnectionWrapper {
                     if (selStart != diffStart || selEnd != diffStart || cursorNow() != diffStart) {
                         super.setSelection(diffStart, diffStart);
                     }
-                    super.commitText(mid, 1);
+                    accepted=super.commitText(mid, 1);
                 } else if (super.setComposingRegion(diffStart, diffEnd)) {
-                    super.commitText(mid, 1);
+                    accepted=super.commitText(mid, 1);
                 } else {
                     super.setSelection(diffEnd, diffEnd);
                     super.deleteSurroundingText(diffEnd - diffStart, 0);
-                    if (!mid.isEmpty()) super.commitText(mid, 1);
+                    if (!mid.isEmpty()) accepted=super.commitText(mid, 1);
                 }
                 if (commitEnd != cursor) super.setSelection(cursor, cursor);
             } else if (super.setComposingRegion(start, end)) {
-                super.commitText(t, newCursorPosition);
+                accepted=super.commitText(t, newCursorPosition);
                 if (inner) super.setSelection(cursor, cursor);
             } else {
                 // Editors without composing regions: delete the old text before the cursor.
                 super.setSelection(end, end);
                 super.deleteSurroundingText(written.length(), 0);
-                super.commitText(t, newCursorPosition);
+                accepted=super.commitText(t, newCursorPosition);
                 if (inner) super.setSelection(cursor, cursor);
             }
         } finally {
@@ -1725,5 +2090,6 @@ public final class SoftCommit extends InputConnectionWrapper {
         }
         while (expected.size() > 32) expected.pollFirst();
         selStart = selEnd = placed = cursor;
+        return accepted;
     }
 }

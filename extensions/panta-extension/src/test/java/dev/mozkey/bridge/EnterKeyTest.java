@@ -173,6 +173,38 @@ public class EnterKeyTest {
         assertFalse(engine.contains(Settings.ENTER));
     }
 
+    @Test public void meshUpgradeKeepsCommitOnlyEvenWhenOldDefaultWasImplicit() {
+        android.content.SharedPreferences p = Settings.prefs(RuntimeEnvironment.getApplication());
+        p.edit().clear().commit();
+        Settings.migrateEnter(p);
+        assertEquals(Settings.ENTER_COMMIT, p.getString(Settings.ENTER, null));
+        p.edit().putString(Settings.ENTER, Settings.ENTER_SWIPE).apply();
+        Settings.migrateEnter(p);
+        assertEquals(Settings.ENTER_SWIPE, p.getString(Settings.ENTER, null));
+    }
+
+    @Test public void meshUpgradeImportsExplicitChoiceAndRemovesOldKey() {
+        android.content.SharedPreferences p = Settings.prefs(RuntimeEnvironment.getApplication());
+        for (boolean confirm : new boolean[] {false, true}) {
+            p.edit().clear().putBoolean("strip.enter_confirms", confirm).commit();
+            Settings.migrateEnter(p);
+            assertEquals(confirm ? Settings.ENTER_COMMIT : Settings.ENTER_NEWLINE,
+                p.getString(Settings.ENTER, null));
+            assertFalse(p.contains("strip.enter_confirms"));
+        }
+    }
+
+    @Test public void meshUpgradeKeepsUpstreamChoiceWhenBothArePresent() {
+        Context ctx = RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences p = Settings.prefs(ctx);
+        p.edit().clear().putString("strip.enter_confirms", "false")
+            .putString(Settings.ENTER, Settings.ENTER_SWIPE).commit();
+        Settings.migrateEnter(p);
+        assertEquals(Settings.ENTER_SWIPE, p.getString(Settings.ENTER, null));
+        assertFalse(p.contains("strip.enter_confirms"));
+        assertFalse(Settings.engineText(ctx).contains(Settings.ENTER));
+    }
+
     // ---- EnterSwipe.Tracker ----
 
     @Test public void trackerFiresOnDownSwipeAndSwallowsRemainder() {

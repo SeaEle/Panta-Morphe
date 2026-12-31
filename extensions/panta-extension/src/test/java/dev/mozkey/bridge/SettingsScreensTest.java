@@ -130,6 +130,119 @@ public class SettingsScreensTest {
         return false;
     }
 
+    @Test public void qwertyModeCanBeChangedIndependently() {
+        SettingsActivity a = Robolectric.buildActivity(SettingsActivity.class).setup().get();
+        View root = a.getWindow().getDecorView();
+        assertTrue(shows(root, "QWERTYの打ち間違い補正"));
+        tap(root, "日本語（ローマ字）");
+        tap(dialog(), "確定時に自動補正");
+        assertEquals("auto", Settings.string(a, Settings.QWERTY_JA, "suggest"));
+        tap(root, "英語");
+        tap(dialog(), "オフ");
+        assertEquals("off", Settings.string(a, Settings.QWERTY_EN, "suggest"));
+        assertEquals("auto", Settings.string(a, Settings.QWERTY_JA, "suggest"));
+    }
+
+    @Test public void livePauseIsSeparateFromExistingSettings() {
+        SettingsActivity a=Robolectric.buildActivity(SettingsActivity.class).setup().get();
+        View root=a.getWindow().getDecorView();
+        assertTrue(shows(root,"最後の打鍵からライブ変換まで"));
+        tap(root,"最後の打鍵からライブ変換まで");
+        // The adaptive row also mentions 0.65 seconds. Select the fixed option itself.
+        View option=exactLabel(dialog(),"0.65秒");
+        assertNotNull(option);
+        while(!option.hasOnClickListeners())option=(View)option.getParent();
+        assertTrue(option.performClick());
+        ShadowLooper.idleMainLooper(1,java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(650,LiveTyping.millis(a));
+        assertFalse(Settings.prefs(a).contains("live_conversion_delay_msec"));
+        tap(root,"最後の打鍵からライブ変換まで");
+        tap(dialog(),"従来の動作");
+        assertEquals(0,LiveTyping.millis(a));
+        assertFalse(Settings.prefs(a).contains("live_conversion_delay_msec"));
+    }
+
+    private static TextView exactLabel(View v,String value){
+        if(v instanceof TextView && value.contentEquals(((TextView)v).getText()))return (TextView)v;
+        if(v instanceof ViewGroup)for(int i=0;i<((ViewGroup)v).getChildCount();i++){
+            TextView child=exactLabel(((ViewGroup)v).getChildAt(i),value);
+            if(child!=null)return child;
+        }
+        return null;
+    }
+
+    @Test public void changeJapaneseStrengthAndGlideFromSettings() {
+        SettingsActivity a = Robolectric.buildActivity(SettingsActivity.class).setup().get();
+        View root = a.getWindow().getDecorView();
+        assertTrue(shows(root,"日本語の補正を強化"));
+        tap(root,"前後の文字からミスを推定");
+        assertFalse(Settings.bool(a,Settings.QWERTY_NET,true));
+        tap(root,"日本語の補正を強化");
+        assertFalse(Settings.bool(a,Settings.QWERTY_STRONG,true));
+        tap(root,"日本語のスライド入力");
+        tap(dialog(),"オン");
+        assertEquals("on", Settings.string(a, Settings.GLIDE_MODE, "follow"));
+    }
+
+    @Test public void phraseDeleteCanBeAdjustedFromTheLiveSettingsScreen() {
+        SettingsActivity a=Robolectric.buildActivity(SettingsActivity.class).setup().get();
+        View root=a.getWindow().getDecorView();
+        assertTrue(shows(root,"QWERTYのジェスチャー"));
+        assertTrue(Settings.on(Settings.prefs(a),Settings.SWIPE_DELETE));
+        tap(root,"1回の削除に必要な距離");
+        tap(dialog(),"長め");
+        assertEquals("wide",Settings.string(a,Settings.SWIPE_STEP,"normal"));
+        tap(root,"削除キーを左にスワイプ");
+        assertFalse(Settings.on(Settings.prefs(a),Settings.SWIPE_DELETE));
+        tap(root,"削除キーを左にスワイプ");
+        assertTrue(Settings.on(Settings.prefs(a),Settings.SWIPE_DELETE));
+        assertEquals("wide",Settings.string(a,Settings.SWIPE_STEP,"normal"));
+        assertEquals("follow",Settings.string(a,Settings.GLIDE_MODE,"follow"));
+    }
+
+    @Test public void twelveKeySettingsIndependentOfQwerty() {
+        SettingsActivity a=Robolectric.buildActivity(SettingsActivity.class).setup().get();
+        View root=a.getWindow().getDecorView();
+        assertTrue(shows(root,"12キー（3×3）の打ち間違い補正"));
+        tap(root,"12キーの日本語（かな）");tap(dialog(),"確定時に自動補正");
+        assertEquals("auto",Settings.string(a,Settings.FLICK_JA,"suggest"));
+        assertEquals("suggest",Settings.string(a,Settings.QWERTY_JA,"suggest"));
+        tap(root,"12キーの英語（ABC）");tap(dialog(),"オフ");
+        assertEquals("off",Settings.string(a,Settings.FLICK_EN,"suggest"));
+        tap(root,"12キーの方言候補");tap(dialog(),"オフ");
+        assertEquals("off",Settings.string(a,Settings.FLICK_DIALECT,"all"));
+        tap(root,"12キーの個人学習");tap(dialog(),"学習済みの語だけ使う");
+        assertEquals("read",Settings.string(a,Settings.FLICK_LEARN,"follow"));
+        tap(root,"12キーの削除に必要な距離");tap(dialog(),"長め");
+        assertEquals("wide",Settings.string(a,Settings.FLICK_STEP,"normal"));
+        assertFalse(Settings.on(Settings.prefs(a),Settings.FLICK_TRACE));
+        tap(root,"12キーをなぞって単語を入力（試験版）");
+        assertTrue(Settings.on(Settings.prefs(a),Settings.FLICK_TRACE));
+        tap(root,"12キーのなぞり入力に学習した語を使う");
+        assertFalse(Settings.on(Settings.prefs(a),Settings.FLICK_TRACE_PERSONAL));
+        tap(root,"12キーで削除キーを左にスワイプ");
+        assertFalse(Settings.on(Settings.prefs(a),Settings.FLICK_DELETE));
+        assertTrue(Settings.on(Settings.prefs(a),Settings.SWIPE_DELETE));
+    }
+
+    @Test public void correctionLearningControlsAndDeleteConfirmation() {
+        SettingsActivity a = Robolectric.buildActivity(SettingsActivity.class).setup().get();
+        View root = a.getWindow().getDecorView();
+        tap(root,"数字キーの押し間違い");
+        assertFalse(Settings.bool(a,Settings.QWERTY_NUMBERS,true));
+        tap(root,"打ち間違い補正の学習");
+        tap(dialog(),"学習済みの語だけ使う");
+        assertEquals("read",Settings.string(a,Settings.QWERTY_LEARN,"learn"));
+        tap(root,"打ち間違い補正の学習");
+        tap(dialog(),"オフ");
+        assertEquals("off",Settings.string(a,Settings.QWERTY_LEARN,"learn"));
+        tap(root,"補正の学習データを管理");
+        tap(dialog(),"すべて削除");
+        assertTrue(shows(dialog(),"補正で学習した単語と選択をすべて削除しますか？"));
+        tap(dialog(),"キャンセル");
+        assertEquals("off",Settings.string(a,Settings.QWERTY_LEARN,"learn"));
+    }
+
     @Test public void thousandsOfLearnedWords() {
         for (int i = 0; i < 1500; i++) {
             memory.remember("w" + (char) ('a' + i / 676) + (char) ('a' + i / 26 % 26) + (char) ('a' + i % 26), true, true, null);

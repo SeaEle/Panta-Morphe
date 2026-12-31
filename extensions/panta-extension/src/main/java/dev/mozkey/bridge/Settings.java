@@ -164,7 +164,91 @@ final class Settings {
         "Gboardの候補にない語を、Mozkeyの変換辞書から足します。Gboardの候補どうしの順番は変わりません", Kind.BOOL, "true",
         null, null);
 
+    static final String QWERTY_JA = "strip.qwerty_ja";
+    static final String QWERTY_PAUSE = "strip.qwerty_pause";
+    static final String QWERTY_KEEP_READING = "strip.qwerty_keep_reading";
+    static final String QWERTY_EN = "strip.qwerty_en";
+    static final String QWERTY_STRONG = "strip.qwerty_strong";
+    static final String QWERTY_TOUCH = "strip.qwerty_touch";
+    static final String QWERTY_NUMBERS = "strip.qwerty_number_row";
+    static final String QWERTY_GLIDE_REVIEW = "strip.qwerty_glide_review";
+    static final String QWERTY_PERSONAL_GLIDE = "strip.qwerty_personal_glide";
+    static final String QWERTY_LEARN = "strip.qwerty_learning";
+    static final String QWERTY_DIALECT = "strip.qwerty_dialect";
+    static final String QWERTY_DEEP = "strip.qwerty_second_pass";
+    static final String QWERTY_LITE = "strip.qwerty_lite";
+    static final String QWERTY_NET = "strip.qwerty_neural";
+    static final String SWIPE_DELETE = "strip.qwerty_phrase_delete";
+    static final String SWIPE_STEP = "strip.qwerty_delete_step";
+    static final String FLICK_JA = "strip.flick_ja";
+    static final String FLICK_EN = "strip.flick_en";
+    static final String FLICK_STRONG = "strip.flick_strong";
+    static final String FLICK_TOUCH = "strip.flick_touch";
+    static final String FLICK_NUMBERS = "strip.flick_numbers";
+    static final String FLICK_DIALECT = "strip.flick_dialect";
+    static final String FLICK_NET = "strip.flick_neural";
+    static final String FLICK_SIZE = "strip.flick_model_size";
+    static final String FLICK_LEARN = "strip.flick_learning";
+    static final String FLICK_DELETE = "strip.flick_phrase_delete";
+    static final String FLICK_STEP = "strip.flick_delete_step";
+    static final String FLICK_TRACE = "strip.flick_trace";
+    static final String FLICK_TRACE_PERSONAL = "strip.flick_trace_personal";
+    static final String GLIDE_MODE = "strip.glide_mode";
     static {
+        Section correction = section("QWERTYの打ち間違い補正");
+        String[] modes = a(QwertyCorrection.OFF, QwertyCorrection.SUGGEST, QwertyCorrection.AUTO);
+        String[] labels = a("オフ", "候補のみ", "確定時に自動補正");
+        choice(correction, QWERTY_JA, "日本語（ローマ字）", QwertyCorrection.SUGGEST, modes, labels);
+        choice(correction, QWERTY_PAUSE, "最後の打鍵からライブ変換まで", "auto",
+            a("auto","250","400","650","1000","0"),
+            a("入力速度に合わせる（0.4〜0.65秒）","0.25秒","0.4秒","0.65秒","1秒","従来の動作"));
+        bool(correction, QWERTY_KEEP_READING, "入力途中の読みを守る",
+            "最後の打鍵から待つ間は、Gboardの打ち間違い補正を候補に出し、Zenzに読みの維持を求めます。従来の動作では適用しません", true);
+        bool(correction, QWERTY_STRONG, "日本語の補正を強化",
+            "文字抜け、余分な文字、複数の押し間違いも探します。オフで従来の補正に戻ります", true);
+        bool(correction, QWERTY_NET, "前後の文字からミスを推定",
+            "端末内の小型モデルで、抜けたキーや押し間違いを推定します。モデルだけで作った案は候補に表示します", true)
+            .dependsOn=QWERTY_STRONG;
+        bool(correction, QWERTY_LITE, "軽量モデルを使う",
+            "処理の負荷を抑えます。オンのときは大型モデルとスライド用の追加索引を使いません", false)
+            .dependsOn=QWERTY_NET;
+        choice(correction, QWERTY_DEEP, "大型モデルで候補を追加", "auto",
+              a("auto", "on", "off"),a("端末に合わせる", "オン", "オフ")).dependsOn=QWERTY_NET;
+        choice(correction, QWERTY_DIALECT, "方言の入力候補", RegionalJapanese.ALL,
+              a(RegionalJapanese.ALL, RegionalJapanese.OFF),a("全国共通", "オフ")).dependsOn=QWERTY_STRONG;
+        choice(correction, QWERTY_EN, "英語", QwertyCorrection.SUGGEST, modes, labels);
+        bool(correction, QWERTY_TOUCH, "キーの境界付近のタップを考慮",
+            "隣の文字も候補に含めます。タップの位置は保存しません", true);
+        bool(correction, QWERTY_NUMBERS, "数字キーの押し間違い",
+            "単語に混ざった数字を近くの文字に直す候補を表示します。選んだときだけ反映します", true);
+
+        bool(correction, QWERTY_GLIDE_REVIEW, "スライドの軌跡から候補を追加",
+            "指の曲がり方や速度から、手動で選べる読みを1つ追加します。軽量モードでは使いません", true)
+            .dependsOn=QWERTY_STRONG;
+        bool(correction, QWERTY_PERSONAL_GLIDE, "スライド入力に学習した語を使う",
+            "3回以上確定した語の読みをタップで選べる候補に追加します。指の軌跡は学習しません。軽量モードでは使いません", true)
+            .dependsOn=QWERTY_STRONG;
+
+        Section flick = section("12キー（3×3）の打ち間違い補正");
+        choice(flick, FLICK_JA, "12キーの日本語（かな）", QwertyCorrection.SUGGEST, modes, labels);
+        choice(flick, FLICK_EN, "12キーの英語（ABC）", QwertyCorrection.SUGGEST, modes, labels);
+        bool(flick, FLICK_STRONG, "12キーの補正を強化",
+            "行やフリックの方向、濁点・半濁点、小さい文字、抜け・重複・入れ替わりを組み合わせて探します", true);
+        bool(flick, FLICK_TOUCH, "指の位置とフリックの向きを考慮",
+            "境界近くや斜めに滑ったとき、隣の文字も調べます。位置や動きは保存しません", true);
+        bool(flick, FLICK_NUMBERS, "12キーの数字の押し間違い",
+            "単語に混ざった数字を同じ位置や隣のキーの文字に直す候補を出します。手動で選んだときだけ反映します", true);
+        bool(flick, FLICK_NET, "12キーの候補を機械学習で並べ替える",
+            "端末内で文字の並びや誤り方から、どの候補が近いかを推定します", true);
+        choice(flick, FLICK_SIZE, "12キーの処理量", "auto", a("auto","lite","standard","deep"),
+            a("端末に合わせる","軽量","標準","詳しく調べる")).dependsOn=FLICK_STRONG;
+        choice(flick, FLICK_DIALECT, "12キーの方言候補", RegionalJapanese.ALL,
+            a(RegionalJapanese.ALL,RegionalJapanese.OFF),a("全国共通","オフ"));
+        choice(flick, FLICK_LEARN, "12キーの個人学習", "follow",
+            a("follow","read","off"),a("共通の学習設定に従う","学習済みの語だけ使う","オフ"));
+        Section memory=section("補正の学習（両配列共通）");
+        choice(memory, QWERTY_LEARN, "打ち間違い補正の学習", "learn",
+            a("learn", "read", "off"), a("端末内で学習する", "学習済みの語だけ使う", "オフ"));
         Section strip = section("上段（文節の欄）");
         bool(strip, STRIP_HIDE_CANDIDATES, "文節を選ぶまで下の候補欄を隠す",
             "オフにすると、下の候補欄を常に表示します", true);
@@ -188,7 +272,25 @@ final class Settings {
         choice(word, WORD_REGISTER, "変換にない語を組み立てたとき", WORD_ASK,
             a(WORD_ASK, WORD_OFF), a("登録ボタンを出す", "何もしない"));
 
+        Section gestures = section("QWERTYのジェスチャー");
+        bool(gestures, SWIPE_DELETE, "削除キーを左にスワイプして文節を削除",
+            "左に引くたびに、日本語は1文節、英語は1単語ずつすぐに削除します。指を止めると削除も止まります", true);
+        choice(gestures, SWIPE_STEP, "1回の削除に必要な距離", "normal",
+            a("short", "normal", "wide"), a("短め", "標準", "長め")).dependsOn = SWIPE_DELETE;
+
+        Section flickGestures = section("12キー（3×3）のジェスチャー");
+        bool(flickGestures, FLICK_TRACE, "12キーをなぞって単語を入力（試験版）",
+            "未確定の文字がないとき、3つ以上の行キーを曲がりながらなぞります。例「あ→ら→か→た→あ」で「ありがとう」。表示された候補をタップして入力します。ABCにも対応", false);
+        bool(flickGestures, FLICK_TRACE_PERSONAL, "12キーのなぞり入力に学習した語を使う",
+            "3回以上確定した語も候補にします。指の軌跡は保存しません。個人学習がオフの間は使いません", true).dependsOn=FLICK_TRACE;
+        bool(flickGestures, FLICK_DELETE, "12キーで削除キーを左にスワイプ",
+            "引くたびに日本語は1文節、英語は1単語ずつすぐ消えます。右に戻しても復元されません", true);
+        choice(flickGestures, FLICK_STEP, "12キーの削除に必要な距離", "normal",
+            a("short", "normal", "wide"), a("短め", "標準", "長め")).dependsOn = FLICK_DELETE;
+
         Section glide = section("グライド入力");
+        choice(glide, GLIDE_MODE, "日本語のスライド入力", "follow",
+            a("follow", "on", "off"), a("Gboard の設定に従う", "オン", "オフ"));
         bool(glide, GLIDE_RERANK, "Mozc で候補を選び直す",
             "なぞった読みの候補から、変換しやすいものを Mozc で選びます。精度が上がる代わりに、指を離してから入力されるまで少し遅れることがあります", true);
         bool(glide, GLIDE_JOINT, "続けてなぞったとき前の部分を見直す（実験的）",
@@ -352,6 +454,19 @@ final class Settings {
         return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    /** Map the previous Mesh switch to upstream's three-way setting once, before either UI opens. */
+    static void migrateEnter(SharedPreferences prefs) {
+        String old = "strip.enter_confirms";
+        if (prefs.contains(ENTER) && !prefs.contains(old)) return;
+        SharedPreferences.Editor edit = prefs.edit();
+        if (!prefs.contains(ENTER)) {
+            Object value = prefs.getAll().get(old);
+            boolean confirm = value == null || Boolean.parseBoolean(value.toString());
+            edit.putString(ENTER, confirm ? ENTER_COMMIT : ENTER_NEWLINE);
+        }
+        edit.remove(old).apply();
+    }
+
     static String get(SharedPreferences p, Item item) {
         Object v = p.getAll().get(item.key);
         return v == null ? item.def : v.toString();
@@ -386,8 +501,17 @@ final class Settings {
 
     /** "field=value" lines for the engine: the settings the user changed, strip's own excluded. */
     static String engineText(Context ctx) {
+        return liveText(ctx,0,false);
+    }
+
+    // Apply only to the current QWERTY session. Never edit the user's preferences.
+    static String liveText(Context ctx,int pause,boolean keepReading) {
         StringBuilder b = new StringBuilder();
         Map<String, Object> all = new java.util.HashMap<>(prefs(ctx).getAll());
+        if(pause>0){
+            all.put("live_conversion_delay_msec",String.valueOf(pause));
+            if(keepReading)all.put("use_zenz_strict_reading_preservation",true);
+        }
         Tutorial.override(all);
         for (Map.Entry<String, Object> e : all.entrySet()) {
             if (e.getKey().startsWith("strip.") || e.getValue() == null) continue;
@@ -401,11 +525,20 @@ final class Settings {
     /** Sends the settings to the engine now and whenever they change (in this process). */
     static void attach(Context ctx) {
         Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
-        MozkeyBridge.setSettings(engineText(app));
+        migrateEnter(prefs(app));
+        LiveTyping.resetSettings(app);
         if (listener != null) return;
         listener = (p, key) -> {
-            if (key == null || !key.startsWith("strip.")) MozkeyBridge.setSettings(engineText(app));
+            if (key == null || !key.startsWith("strip.") || QWERTY_PAUSE.equals(key) ||
+                    QWERTY_KEEP_READING.equals(key)) LiveTyping.resetSettings(app);
             MeltypeBridge.refreshSettings(app);
+            if (QWERTY_LEARN.equals(key) || "history_learning_level".equals(key) ||
+                    "use_history_suggest".equals(key)) QwertyLearning.init(app);
+            if (key==null || key.startsWith("strip.qwerty_") || key.startsWith("strip.flick_") ||
+                    "history_learning_level".equals(key) || "use_history_suggest".equals(key)) {
+                QwertyLearning.invalidateGlides();
+                SoftCommit.qwertyKey(null,false);
+            }
             if (FitLayouts.DATA.equals(key)) {
                 FitKeyboard.onSettingsChanged();
                 return;
