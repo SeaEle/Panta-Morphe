@@ -64,3 +64,16 @@ python3 qwerty-tools/paired_students.py local-build/eval "$base/current-report" 
 ```
 
 3回とも同じコミットのツールと同じ評価データを使う。`paired/comparison.csv` で `distilled-` は現行と蒸留、`control-` は現行と対照、`paired-` は対照と蒸留を同じ処理量で比較する。`gain2` と `loss2` は上位2候補に入った件数の増減を別に数える。`delta2_pp` は差をポイントで示し、`se2_pp` は元の読みが同じ誤りをまとめて計算した標準誤差。正しい入力を守る指標も別に記録する。同じ入力を何度も使って条件を選んだ場合、結果は探索的な比較として扱う。
+
+## 辞書や候補順位付けを通さずに比較する
+
+学習後に Teacher の残差を加える前と後を同じ FP32 条件で比較する。保存時に BF16 へ丸めたパラメーターの精度は戻らない。次のコマンドは検証用の元データ・教師のハッシュを確認し、個別の入力例を出力せずに集計する。スマホ用の8ビット重みは同じデコーダーで別に比較する。GPU がなければ --device cpu を指定できる。
+
+```bash
+python3 qwerty-tools/score_teacher.py local-build/eval/blind-v3.tsv \
+  local-build/teacher/best.pt --sha256 "$TEACHER_SHA" --device cuda
+python3 qwerty-tools/score_keys.py local-build/eval/blind-v3.tsv \
+  "$base"/kd*/romaji-v2.bin "$base"/control*/romaji-v2.bin --device cuda
+```
+
+入力キー列をそのままの綴りに戻せたかを判定する。誤入力は9種類×1,800件の計16,200件。かなに直した時点で正解になる例も含むため、候補検索の16,111件とは分母が違う。正しい打鍵、入力途中の維持を各1,800件で別に評価し、長さ上限を超えうる複合語はこの試験から除く。

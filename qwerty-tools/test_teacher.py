@@ -80,6 +80,16 @@ class TeacherTest(unittest.TestCase):
         self.assertTrue(kd.eligible(dict(untouched=961), first))
         self.assertFalse(kd.eligible(dict(untouched=960), first))
 
+    def test_untrained_teacher_and_base_use_the_same_key_score(self):
+        import score_teacher
+        from score_keys import measure
+        net = big.Teacher(cnn.Residual(96), 64, 2).eval()
+        rows = [('clean-taps', '', 'a', 'a'), ('prefix', '', 'abc', 'ab'),
+                ('missing', '', 'abc', 'ac'), ('clean', '', 'abc', 'abc')]
+        before = measure(net.base, rows, 'cpu', score_teacher.predict)
+        self.assertEqual(before[0], {'clean-taps': 1, 'prefix': 1, 'missing': 1, 'errors': 1})
+        self.assertEqual(before, measure(net, rows, 'cpu', score_teacher.predict))
+
     def test_features(self):
         coords = big.key_features()
         self.assertEqual(coords[PAD].abs().sum().item(), 0)
